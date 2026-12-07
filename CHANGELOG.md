@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+- **Regex válidas en `.spec.ts` exportados.** `escapeRegex()` en `lib/playwright-generator.js`
+  escapa ahora la barra `/` (`/#\/search\?q=Paris/`) para que los literales regex de `toHaveURL(...)`
+  y `getByText(...)` compilen sin errores de sintaxis en TypeScript/Playwright.
+
 ## 0.9.1
 
 - **Correcciones detectadas en prueba E2E real sobre Google Hotel Chain:**

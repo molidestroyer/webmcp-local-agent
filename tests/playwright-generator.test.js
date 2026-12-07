@@ -66,6 +66,8 @@ test('generates a clean, zero-waitForTimeout Playwright spec with correlated var
   assert.ok(spec.includes("apiKey: process.env.TEST_API_KEY ?? ''"));
   assert.ok(spec.includes('{ submitForms: true }'));
   assert.ok(spec.includes('expect(step1Data?.bookingId).toBeTruthy();'));
+  assert.ok(spec.includes('toHaveURL(/#\\/search/)'), 'forward slashes in URL regex literals must be escaped');
+  assert.ok(spec.includes('toHaveURL(/#\\/confirmed/)'));
   assert.ok(spec.includes("expect(consoleErrors, 'Page must emit zero console errors').toEqual([]);"));
 });
 
