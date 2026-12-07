@@ -136,3 +136,39 @@ test('reports clear timeout error listing available tools when expected tool nev
   assert.strictEqual(res.toolCalls.length, 1);
   assert.match(res.toolCalls[0].output, /Timed out.*missing_tool.*other_tool/);
 });
+
+test('unwraps standard MCP { content: [{ type: "text", text }] } envelopes for step correlations', async () => {
+  const executed = [];
+  const bridge = {
+    listTools: async () => [{ name: 'get_results' }, { name: 'view_hotel' }],
+    executeTool: async ({ name, args }) => {
+      executed.push({ name, args });
+      if (name === 'get_results') {
+        return {
+          result: { content: [{ type: 'text', text: JSON.stringify({ hotels: [{ id: 'champs' }] }) }] },
+          error: null,
+        };
+      }
+      return { result: { content: [{ type: 'text', text: '{"ok":true}' }] }, error: null };
+    },
+    getDomSummary: async () => ({ url: 'https://demo.test/#/hotel/champs', headings: [], alerts: [], textSnippet: '' }),
+    getConsoleErrors: async () => [],
+  };
+
+  const res = await DRN.runDeterministicRecording({
+    recording: {
+      schemaVersion: '1.0.0',
+      environment: {},
+      steps: [
+        { index: 0, toolName: 'get_results', toolType: 'javascript', args: {} },
+        { index: 1, toolName: 'view_hotel', toolType: 'javascript', args: { id: '{{steps.0.result.hotels.0.id}}' } },
+      ],
+      assertions: [{ type: 'allStepsSucceeded' }, { type: 'zeroConsoleErrors' }],
+    },
+    bridge,
+    options: { sleep: instantSleep },
+  });
+
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(executed[1].args.id, 'champs');
+});

@@ -370,6 +370,9 @@ function updateSendState() {
   els.send.disabled = running
     ? agentAbort.signal.aborted
     : state.busy || !providerReady() || !state.model || !els.input.value.trim();
+  for (const btn of document.querySelectorAll('.btn-small--replay')) {
+    btn.disabled = state.busy;
+  }
 }
 
 /** Minimal, safe markdown (never innerHTML for model output). */
@@ -436,6 +439,7 @@ function setTab(name) {
   // suggest the other tabs accept messages.
   els.composer.hidden = name !== 'chat';
   chrome.storage.local.set({ activeTab: name });
+  if (name === 'catalog') renderCatalogStudio();
   if (name === 'chat') els.input.focus();
 }
 
@@ -3695,7 +3699,18 @@ async function runAgentLoop(signal) {
 
 async function navigateTabAndWait(url, signal) {
   if (!state.tabId || !url) return;
+  let sameDocument = false;
+  try {
+    const cur = new URL(state.tabUrl || '');
+    const next = new URL(url);
+    sameDocument = cur.origin === next.origin && cur.pathname === next.pathname && cur.search === next.search;
+  } catch (_) { /* full load */ }
   await chrome.tabs.update(state.tabId, { url });
+  if (sameDocument) {
+    await sleep(300, signal);
+    state.tabUrl = url;
+    return;
+  }
   await new Promise((resolve) => {
     let settled = false;
     const done = () => {
@@ -3745,11 +3760,12 @@ async function runDeterministicCase(suite, tc, recording) {
 
   const activeCards = new Map();
   let result = null;
+  let replayException = null;
   try {
-    await refreshActiveTab();
+    await currentTabId();
     const replayBridge = {
       async getTabUrl() {
-        await refreshActiveTab();
+        await currentTabId();
         return state.tabUrl || '';
       },
       async navigate(url) {
@@ -3759,7 +3775,7 @@ async function runDeterministicCase(suite, tc, recording) {
       async listTools() {
         const answer = await bridge('list', null);
         if (!answer || answer.error) return [];
-        const tools = toolsFromListing(answer.result);
+        const tools = S.toolsFromListing(answer.result);
         state.tools = tools;
         return tools;
       },
@@ -3818,6 +3834,9 @@ async function runDeterministicCase(suite, tc, recording) {
       },
       options: { sleep },
     });
+  } catch (err) {
+    replayException = String((err && err.message) || err);
+    console.error('[Replay 0-AI] Error:', replayException);
   } finally {
     announceGoal('');
     if (!signal.aborted) await sleep(TURN_ERRORS_GRACE_MS);
@@ -3825,7 +3844,7 @@ async function runDeterministicCase(suite, tc, recording) {
     turnWatch = null;
     syncConsoleCapture();
 
-    const end = signal.aborted ? 'stopped' : (result ? result.end : 'provider-error');
+    const end = signal.aborted ? 'stopped' : (result ? result.end : 'answered');
     const report = TR.buildTurnReport({
       end,
       reply: '',
@@ -3833,6 +3852,11 @@ async function runDeterministicCase(suite, tc, recording) {
       pageErrors: watch.pageErrors,
       limit: recording.steps.length,
     });
+    if (replayException) {
+      report.level = 'fail';
+      report.title = 'Replay error: ' + replayException.slice(0, 80);
+      report.items.push(replayException);
+    }
 
     if (result && Array.isArray(result.assertionResults)) {
       const failedAssertions = result.assertionResults.filter((a) => !a.skipped && !a.ok);
@@ -4006,6 +4030,7 @@ async function sendMessage() {
     state.busy = false;
     agentAbort = null;
     updateSendState();
+    renderCatalogStudio();
     els.input.focus();
   }
 

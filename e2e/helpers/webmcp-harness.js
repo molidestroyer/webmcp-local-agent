@@ -167,7 +167,15 @@ function createWebMcpHarness(page, { installPolyfill = true } = {}) {
     return page.evaluate(async ({ name, params, submit }) => {
       function parseMaybeJson(val) {
         if (val === undefined || val === null) return null;
-        if (typeof val === 'object') return val;
+        if (typeof val === 'object') {
+          if (!Array.isArray(val) && Array.isArray(val.content)) {
+            const texts = val.content
+              .filter((b) => b && typeof b === 'object' && typeof b.text === 'string')
+              .map((b) => b.text);
+            if (texts.length) return parseMaybeJson(texts.join('\n'));
+          }
+          return val;
+        }
         const s = String(val).trim();
         if ((s.startsWith('{') && s.endsWith('}')) || (s.startsWith('[') && s.endsWith(']'))) {
           try { return JSON.parse(s); } catch (_) { /* keep string */ }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1
+
+- **Correcciones detectadas en prueba E2E real sobre Google Hotel Chain:**
+  - El botón `⚡ Replay` se habilita inmediatamente al terminar la auto-grabación (`updateSendState()`
+    sincroniza `.btn-small--replay` y `setTab('catalog')` / `sendMessage()` refrescan la tabla).
+  - `runDeterministicCase()` usa `currentTabId()` y `S.toolsFromListing()` (corrige `ReferenceError`
+    al iniciar el replay 0-IA), reporta excepciones reales y evita bloqueos de 15s en navegación
+    solo por `#hash` en SPAs.
+  - `lib/deterministic-runner.js`, `lib/trace-exporter.js` y `e2e/helpers/webmcp-harness.js`
+    desempaquetan sobres MCP estándar (`{ content: [{ type: 'text', text }] }`) para que las
+    correlaciones dinámicas (`{{steps.N.result...}}`) resuelvan igual en grabación, replay 0-IA y Playwright.
+
 ## 0.9.0
 
 - **Grabación y Replay Determinístico 0-IA.** Al ejecutar un caso del catálogo con IA y pasar
