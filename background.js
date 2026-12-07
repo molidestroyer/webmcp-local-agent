@@ -196,7 +196,9 @@ async function bridge(tabId, action, payload) {
 
     waiting.set(id, (message) => {
       clearTimeout(timer);
-      resolve({ result: message.result, error: message.error || null });
+      const out = { result: message.result, error: message.error || null };
+      if (message.meta !== undefined && message.meta !== null) out.meta = message.meta;
+      resolve(out);
     });
 
     try {

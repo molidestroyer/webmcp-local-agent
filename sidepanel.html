@@ -371,6 +371,15 @@
             </span>
           </div>
         </label>
+        <label class="setting-item" title="When a catalog test case passes with AI, save its deterministic 0-AI recording automatically">
+          <input type="checkbox" id="auto-record-replay-toggle" checked>
+          <div class="setting-item__text">
+            <span class="setting-item__title">Auto-save passing catalog runs as 0-AI Replay</span>
+            <span class="setting-item__desc">
+              On by default. After running a Catalog test case with AI, successful tool runs are pruned, correlated and saved so QA can replay them with zero LLM calls or export them to Playwright.
+            </span>
+          </div>
+        </label>
       </div>
 
       <!-- Group: Session recording -->
@@ -568,7 +577,7 @@
       <div class="setting-card">
         <div class="field-label field-label--row">
           <span>Extension Updates</span>
-          <span id="app-version-label" class="hint">v0.8.3</span>
+          <span id="app-version-label" class="hint">v0.9.0</span>
         </div>
         <div class="update-settings-row">
           <span id="update-status-text" class="hint">Checking GitHub releases…</span>
@@ -657,6 +666,10 @@
   <script src="lib/turn-report.js"></script>
   <script src="lib/agent-trace.js"></script>
   <script src="lib/debug-report.js"></script>
+  <script src="lib/template-resolver.js"></script>
+  <script src="lib/trace-exporter.js"></script>
+  <script src="lib/deterministic-runner.js"></script>
+  <script src="lib/playwright-generator.js"></script>
   <script src="lib/update-check.js"></script>
   <script src="sidepanel.js"></script>
 </body>

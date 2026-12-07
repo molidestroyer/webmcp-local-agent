@@ -129,6 +129,7 @@ const els = {
   resetChatOnTabToggle: document.getElementById('reset-chat-on-tab-toggle'),
   limitRoundsToggle: document.getElementById('limit-rounds-toggle'),
   submitFormsToggle: document.getElementById('submit-forms-toggle'),
+  autoRecordReplayToggle: document.getElementById('auto-record-replay-toggle'),
   maxRoundsInput: document.getElementById('max-rounds-input'),
   recordSessionToggle: document.getElementById('record-session-toggle'),
   showCursorToggle: document.getElementById('show-cursor-toggle'),
@@ -286,6 +287,9 @@ const state = {
   sendOnChipClick: false,
   limitRounds: true,
   submitForms: false, // submit declarative forms that wait for review (E2E testing)
+  autoRecordReplay: true, // auto-save passing catalog AI runs as 0-AI replays
+  activeTestCase: null, // { suiteId, id, title, prompt, expectedResult } when launched from Catalog
+  deterministicRecordings: {}, // map of recordingKey(suiteId, caseId) -> RecordedWebMCPExecution
   maxToolSteps: DEFAULT_MAX_TOOL_STEPS,
   recordSession: false,
   showVirtualCursor: true,
@@ -707,7 +711,33 @@ async function bridge(action, payload) {
 // --- Catalog & Prompt suggestions ----------------------------------------
 
 const C = globalThis.__WebMCPCatalogService;
+const TE = globalThis.__WebMCPTraceExporter;
+const DRN = globalThis.__WebMCPDeterministicRunner;
+const PWG = globalThis.__WebMCPPlaywrightGenerator;
 let suggestAbortController = null;
+
+function downloadTextFile(filename, content, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getDeterministicRecording(suiteId, caseId) {
+  if (!C || !state.deterministicRecordings) return null;
+  return state.deterministicRecordings[C.recordingKey(suiteId, caseId)] || null;
+}
+
+async function saveDeterministicRecordingForCase(suiteId, caseId, recording) {
+  if (!C || !recording) return;
+  const key = C.recordingKey(suiteId, caseId);
+  state.deterministicRecordings = Object.assign({}, state.deterministicRecordings, { [key]: recording });
+  await C.saveRecording(suiteId, caseId, recording);
+  renderCatalogStudio();
+}
 
 /** Last few real exchanges, so a post-turn suggestion can follow up on them. */
 function recentConversationSummary() {
@@ -963,11 +993,22 @@ function renderCatalogStudio() {
     priBadge.textContent = tc.priority;
     tdPri.appendChild(priBadge);
 
+    const rec = getDeterministicRecording(selectedSuite.id, tc.id);
     const tdBody = document.createElement('td');
+    const titleRow = document.createElement('div');
+    titleRow.className = 'ado-title-row';
     const titleEl = document.createElement('div');
     titleEl.className = 'ado-title';
     titleEl.textContent = tc.title;
-    tdBody.appendChild(titleEl);
+    titleRow.appendChild(titleEl);
+    if (rec && Array.isArray(rec.steps) && rec.steps.length) {
+      const badge = document.createElement('span');
+      badge.className = 'ado-badge-0ai';
+      badge.textContent = `⚡ 0-AI (${rec.steps.length})`;
+      badge.title = `Recorded ${rec.recordedAt ? new Date(rec.recordedAt).toLocaleString() : ''} · Ready for deterministic replay without LLM tokens`;
+      titleRow.appendChild(badge);
+    }
+    tdBody.appendChild(titleRow);
 
     if (tc.prompt) {
       const preview = document.createElement('div');
@@ -998,16 +1039,55 @@ function renderCatalogStudio() {
     const act = document.createElement('div');
     act.className = 'ado-actions';
 
-    const runBtn = document.createElement('button');
-    runBtn.type = 'button';
-    runBtn.className = 'btn-small';
-    runBtn.textContent = '▶';
-    runBtn.title = 'Load into Chat (Shift+Click to send immediately)';
-    runBtn.disabled = !tc.valid;
-    runBtn.addEventListener('click', (event) => {
-      setTab('chat');
-      useSuggestion(tc.prompt, event);
-    });
+    if (rec && Array.isArray(rec.steps) && rec.steps.length) {
+      const replayBtn = document.createElement('button');
+      replayBtn.type = 'button';
+      replayBtn.className = 'btn-small btn-small--replay';
+      replayBtn.textContent = '⚡ Replay';
+      replayBtn.title = 'Deterministic 0-AI Replay (zero tokens, no LLM calls)';
+      replayBtn.disabled = state.busy;
+      replayBtn.addEventListener('click', () => runDeterministicCase(selectedSuite, tc, rec));
+      act.appendChild(replayBtn);
+
+      const rerecordBtn = document.createElement('button');
+      rerecordBtn.type = 'button';
+      rerecordBtn.className = 'btn-small';
+      rerecordBtn.textContent = '🔄 AI';
+      rerecordBtn.title = 'Re-record with AI (Shift+Click to send immediately)';
+      rerecordBtn.disabled = !tc.valid;
+      rerecordBtn.addEventListener('click', (event) => {
+        state.activeTestCase = { suiteId: selectedSuite.id, ...tc };
+        setTab('chat');
+        useSuggestion(tc.prompt, event);
+      });
+      act.appendChild(rerecordBtn);
+
+      if (PWG) {
+        const specBtn = document.createElement('button');
+        specBtn.type = 'button';
+        specBtn.className = 'btn-small';
+        specBtn.textContent = '🎭';
+        specBtn.title = 'Export deterministic Playwright test (.spec.ts)';
+        specBtn.addEventListener('click', () => {
+          const spec = PWG.generatePlaywrightSpec(rec);
+          downloadTextFile(`${PWG.slugify(tc.title)}.spec.ts`, spec, 'text/typescript;charset=utf-8');
+        });
+        act.appendChild(specBtn);
+      }
+    } else {
+      const runBtn = document.createElement('button');
+      runBtn.type = 'button';
+      runBtn.className = 'btn-small';
+      runBtn.textContent = '▶';
+      runBtn.title = 'Run with AI (auto-saves 0-AI Replay on pass · Shift+Click to send immediately)';
+      runBtn.disabled = !tc.valid;
+      runBtn.addEventListener('click', (event) => {
+        state.activeTestCase = { suiteId: selectedSuite.id, ...tc };
+        setTab('chat');
+        useSuggestion(tc.prompt, event);
+      });
+      act.appendChild(runBtn);
+    }
 
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
@@ -1023,10 +1103,15 @@ function renderCatalogStudio() {
     delBtn.title = 'Delete test case';
     delBtn.addEventListener('click', async () => {
       selectedSuite.suggestedPrompts.splice(idx, 1);
+      if (C && rec) {
+        const key = C.recordingKey(selectedSuite.id, tc.id);
+        delete state.deterministicRecordings[key];
+        await C.deleteRecording(selectedSuite.id, tc.id);
+      }
       await persistCatalogEdits();
     });
 
-    act.append(runBtn, editBtn, delBtn);
+    act.append(editBtn, delBtn);
     tdAct.appendChild(act);
 
     tr.append(tdId, tdPri, tdBody, tdAct);
@@ -2744,8 +2829,9 @@ async function runToolCall(call, signal) {
   // Every way a call can end (page tool, built-in wait, unknown tool, user cancel) is
   // traced here, so the session log and the on-page banner see all of them alike.
   const hudId = state.showVirtualCursor ? ++hudSeq : 0;
-  const trace = ({ ok, output, ms, note }) => {
+  const trace = ({ ok, output, ms, note, meta }) => {
     if (turnWatch) {
+      const m = meta && typeof meta === 'object' ? meta : null;
       turnWatch.tools.push({
         name: String(name || '(unnamed)'),
         ok,
@@ -2753,6 +2839,14 @@ async function runToolCall(call, signal) {
         ms: typeof ms === 'number' ? Math.round(ms) : undefined,
         args,
         output: String(output || '').slice(0, 25000),
+        ...(m ? {
+          meta: m,
+          toolType: m.toolType || 'javascript',
+          submitForm: Boolean(m.submitForm),
+          urlBefore: m.urlBefore || '',
+          urlAfter: m.urlAfter || '',
+          frameUrl: m.frameUrl || '',
+        } : {}),
       });
     }
     const entry = SL.toolEntry({ name: String(name || '(unnamed)'), args, ok, output, ms, note });
@@ -2830,14 +2924,14 @@ async function runToolCall(call, signal) {
     const text = (answer && answer.error) || 'Unknown error while running the tool.';
     card.fail(text);
     recordExecution({ tool: name, origin: 'chat', args, ok: false, output: text, ms });
-    trace({ ok: false, output: text, ms });
+    trace({ ok: false, output: text, ms, meta: answer && answer.meta });
     return toolMessage('Error: ' + text);
   }
 
   const text = resultToText(answer.result);
   card.done(text);
   recordExecution({ tool: name, origin: 'chat', args, ok: true, output: text, ms });
-  trace({ ok: true, output: text, ms });
+  trace({ ok: true, output: text, ms, meta: answer && answer.meta });
   return toolMessage(text);
 }
 
@@ -3382,7 +3476,7 @@ const REPORT_ICONS = { ok: '\u2705', warn: '\u26A0\uFE0F', fail: '\u274C', info:
  * the page's errors, plus the turn's tokens. Never sent to the model, so it costs nothing.
  * Only the agent's calls count as tokens: suggestions and ✨ titles are separate requests.
  */
-function renderTurnReport(report, usageText) {
+function renderTurnReport(report, usageText, extras = {}) {
   clearEmptyState();
   const card = document.createElement('details');
   card.className = 'msg turn-report turn-report--' + report.level;
@@ -3405,9 +3499,65 @@ function renderTurnReport(report, usageText) {
     list.appendChild(li);
   }
   card.appendChild(list);
+
+  const rec = extras && extras.recording;
+  const hasActions = Boolean(rec && rec.steps && rec.steps.length) || Boolean(extras && extras.onRerecordAi);
+  if (hasActions) {
+    const actions = document.createElement('div');
+    actions.className = 'turn-report__actions';
+    if (extras.autoSavedCase) {
+      const saved = document.createElement('span');
+      saved.className = 'turn-report__saved';
+      saved.textContent = `⚡ Saved as 0-AI Replay (${rec.steps.length} step${rec.steps.length === 1 ? '' : 's'})`;
+      actions.appendChild(saved);
+    } else if (rec && rec.steps && rec.steps.length && extras.saveCaseTarget) {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn-small btn-small--replay';
+      saveBtn.textContent = '⚡ Save 0-AI Replay';
+      saveBtn.addEventListener('click', async () => {
+        await saveDeterministicRecordingForCase(extras.saveCaseTarget.suiteId, extras.saveCaseTarget.id, rec);
+        saveBtn.textContent = '✔ Saved';
+        saveBtn.disabled = true;
+      });
+      actions.appendChild(saveBtn);
+    }
+    if (extras.onRerecordAi) {
+      const reBtn = document.createElement('button');
+      reBtn.type = 'button';
+      reBtn.className = 'btn-small';
+      reBtn.textContent = '🔄 Re-record with AI';
+      reBtn.addEventListener('click', () => extras.onRerecordAi());
+      actions.appendChild(reBtn);
+    }
+    if (rec && rec.steps && rec.steps.length && PWG) {
+      const specBtn = document.createElement('button');
+      specBtn.type = 'button';
+      specBtn.className = 'btn-small';
+      specBtn.textContent = '🎭 .spec.ts';
+      specBtn.title = 'Download deterministic Playwright test';
+      specBtn.addEventListener('click', () => {
+        const spec = PWG.generatePlaywrightSpec(rec);
+        downloadTextFile(`${PWG.slugify(rec.title)}.spec.ts`, spec, 'text/typescript;charset=utf-8');
+      });
+      actions.appendChild(specBtn);
+
+      const jsonBtn = document.createElement('button');
+      jsonBtn.type = 'button';
+      jsonBtn.className = 'btn-small';
+      jsonBtn.textContent = '⬇ .json';
+      jsonBtn.title = 'Download RecordedWebMCPExecution JSON';
+      jsonBtn.addEventListener('click', () => {
+        downloadTextFile(`${PWG.slugify(rec.title)}.recording.json`, JSON.stringify(rec, null, 2), 'application/json;charset=utf-8');
+      });
+      actions.appendChild(jsonBtn);
+    }
+    card.appendChild(actions);
+  }
+
   // Problems open by default; a clean "Done" stays a one-liner.
-  card.open = report.level === 'fail' || report.level === 'warn';
-  if (!report.items.length) card.classList.add('turn-report--bare');
+  card.open = report.level === 'fail' || report.level === 'warn' || Boolean(extras && extras.autoSavedCase);
+  if (!report.items.length && !hasActions) card.classList.add('turn-report--bare');
   els.chat.appendChild(card);
   scrollToBottom();
 }
@@ -3430,17 +3580,22 @@ function catalogChars() {
 }
 
 /** One turn into the agent trace (lib/agent-trace.js), kept across panel restarts. */
-function recordTrace(watch, report, end) {
+function recordTrace(watch, report, end, extras = {}) {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  const userPrompt = lastUserRequest();
-  state.agentTrace = AT.appendTurn(state.agentTrace, {
+  const userPrompt = extras.userPrompt || lastUserRequest();
+  const entry = {
     sessionId: state.currentSessionId,
+    mode: extras.mode || 'ai',
     tabUrl: state.tabUrl || '',
+    initialUrl: watch.initialUrl || state.tabUrl || '',
+    submitForms: Boolean(extras.submitForms !== undefined ? extras.submitForms : state.submitForms),
+    ...(extras.testCase ? { testCase: extras.testCase } : {}),
+    ...(extras.finalDomSummary ? { finalDomSummary: extras.finalDomSummary } : {}),
     at: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
-    model: state.model,
+    model: extras.model || state.model,
     userPrompt,
-    goal: currentGoal || userPrompt,
+    goal: extras.goal || currentGoal || userPrompt,
     request: userPrompt,
     end,
     verdict: report.level + ' "' + report.title + '"',
@@ -3450,16 +3605,29 @@ function recordTrace(watch, report, end) {
     pageErrors: watch.pageErrors.filter((e) => e.level !== 'warn').length,
     errors: watch.pageErrors.slice(0, TURN_ERRORS_MAX),
     rounds: watch.rounds,
-  });
+  };
+  state.agentTrace = AT.appendTurn(state.agentTrace, entry);
   chrome.storage.local.set({
     agentTrace: state.agentTrace,
     extensionLogs: extensionLogEntries.slice(-300),
   }).catch(() => {});
+  return entry;
+}
+
+async function captureFinalDomSummary() {
+  try {
+    const answer = await Promise.race([bridge('dom-summary', null), sleep(800)]);
+    return answer && answer.result ? answer.result : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function runAgentLoop(signal) {
   const turn = U.emptyTurn();
-  turnWatch = { tabId: state.tabId, tools: [], pageErrors: [], rounds: [], nudges: 0 };
+  const activeCase = state.activeTestCase;
+  state.activeTestCase = null;
+  turnWatch = { tabId: state.tabId, initialUrl: state.tabUrl || '', tools: [], pageErrors: [], rounds: [], nudges: 0 };
   // Copilot bills credits per token: the balance before and after the turn is what it really
   // cost. Asked in parallel, so it never delays the first model call.
   const quotaBefore = state.model.startsWith('copilot:') ? loadCopilotQuota().catch(() => null) : null;
@@ -3474,6 +3642,7 @@ async function runAgentLoop(signal) {
     const watch = turnWatch;
     turnWatch = null;
     syncConsoleCapture();
+    const finalDomSummary = !signal.aborted ? await captureFinalDomSummary() : null;
     const last = [...state.messages].reverse().find((m) => m.role === 'assistant');
     const report = TR.buildTurnReport({
       end: signal.aborted ? 'stopped' : end,
@@ -3488,12 +3657,229 @@ async function runAgentLoop(signal) {
     renderUsageBar();
     let usageText = U.formatTurn(turn);
     if (quotaBefore) usageText = [usageText, await turnQuotaText(await quotaBefore)].filter(Boolean).join(' \u00b7 ');
-    renderTurnReport(report, usageText);
+
+    const traceEntry = recordTrace(watch, report, end, {
+      mode: 'ai',
+      testCase: activeCase,
+      finalDomSummary,
+      submitForms: state.submitForms,
+    });
+
+    let compiledRecording = null;
+    let autoSavedCase = false;
+    const hasPageTools = watch.tools.some((t) => t.name !== 'wait');
+    if (TE && hasPageTools) {
+      compiledRecording = TE.compileExecutionToRecording({
+        turn: traceEntry,
+        testCase: activeCase,
+        domSummary: finalDomSummary,
+        submitForms: state.submitForms,
+      });
+      if (state.autoRecordReplay && activeCase && report.level === 'ok' && compiledRecording.steps.length) {
+        await saveDeterministicRecordingForCase(activeCase.suiteId, activeCase.id, compiledRecording);
+        autoSavedCase = true;
+      }
+    }
+
+    renderTurnReport(report, usageText, {
+      recording: compiledRecording,
+      autoSavedCase,
+      saveCaseTarget: (!autoSavedCase && activeCase && compiledRecording && compiledRecording.steps.length) ? activeCase : null,
+    });
     console.log('[Agent] Turn report: ' + TR.formatReport(report).replace(/\n\s*/g, ' | ')
       + (usageText ? ' | tokens: ' + usageText : ''));
     logSession('internal', 'turn report: ' + TR.formatReport(report));
-    recordTrace(watch, report, end);
     if (usageText) logSession('internal', 'tokens: ' + usageText);
+  }
+}
+
+async function navigateTabAndWait(url, signal) {
+  if (!state.tabId || !url) return;
+  await chrome.tabs.update(state.tabId, { url });
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      if (signal) signal.removeEventListener('abort', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onUpdated = (tabId, changeInfo) => {
+      if (tabId === state.tabId && changeInfo.status === 'complete') done();
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    if (signal) signal.addEventListener('abort', done, { once: true });
+    const timer = setTimeout(done, 15000);
+  });
+  state.tabUrl = url;
+}
+
+/**
+ * Runs a saved RecordedWebMCPExecution deterministically with ZERO LLM calls.
+ */
+async function runDeterministicCase(suite, tc, recording) {
+  if (state.busy || !DRN || !recording) return;
+  setTab('chat');
+  clearSuggestions();
+  state.busy = true;
+  agentAbort = new AbortController();
+  const signal = agentAbort.signal;
+  updateSendState();
+
+  const headerText = `⚡ Deterministic Replay (0 AI): ${tc.title}`;
+  addMessage('user', headerText);
+  state.messages.push({ role: 'user', content: headerText });
+
+  const startedAt = Date.now();
+  turnWatch = {
+    tabId: state.tabId,
+    initialUrl: (recording.environment && recording.environment.initialUrl) || state.tabUrl || '',
+    tools: [],
+    pageErrors: [],
+    rounds: [],
+    nudges: 0,
+  };
+  await Promise.race([syncConsoleCapture(), sleep(1000)]);
+
+  const activeCards = new Map();
+  let result = null;
+  try {
+    await refreshActiveTab();
+    const replayBridge = {
+      async getTabUrl() {
+        await refreshActiveTab();
+        return state.tabUrl || '';
+      },
+      async navigate(url) {
+        await navigateTabAndWait(url, signal);
+        await sleep(300, signal);
+      },
+      async listTools() {
+        const answer = await bridge('list', null);
+        if (!answer || answer.error) return [];
+        const tools = toolsFromListing(answer.result);
+        state.tools = tools;
+        return tools;
+      },
+      async executeTool({ name, args, origin, submitForms }) {
+        return bridge('execute', { name, args, origin, submitForms: Boolean(submitForms) });
+      },
+      async getDomSummary() {
+        return captureFinalDomSummary();
+      },
+      async getConsoleErrors() {
+        return turnWatch ? turnWatch.pageErrors.slice() : [];
+      },
+    };
+
+    result = await DRN.runDeterministicRecording({
+      recording,
+      bridge: replayBridge,
+      signal,
+      onGoal: (text) => announceGoal(text),
+      onStepStart: async (step, resolvedArgs, idx) => {
+        const card = createToolCard(step.toolName, resolvedArgs);
+        activeCards.set(idx, card);
+        if (state.showVirtualCursor) {
+          const hudId = ++hudSeq;
+          card._hudId = hudId;
+          await bridge('hud', { phase: 'start', id: hudId, tool: step.toolName, args: previewArgs(resolvedArgs), corner: state.overlayCorner });
+          await sleep(HUD_BEAT_MS, signal);
+        }
+      },
+      onStepEnd: async (step, callRecord, idx) => {
+        const card = activeCards.get(idx);
+        if (card) {
+          if (callRecord.note === 'STOPPED') card.cancelled(callRecord.output);
+          else if (callRecord.ok) card.done(callRecord.output);
+          else card.fail(callRecord.output);
+          if (card._hudId) bridge('hud', { phase: 'end', id: card._hudId, ok: callRecord.ok });
+        }
+        if (turnWatch) turnWatch.tools.push(callRecord);
+        recordExecution({
+          tool: callRecord.name,
+          origin: 'replay-0ai',
+          args: callRecord.args,
+          ok: callRecord.ok,
+          output: callRecord.output,
+          ms: callRecord.ms,
+        });
+        const entry = SL.toolEntry({
+          name: callRecord.name,
+          args: callRecord.args,
+          ok: callRecord.ok,
+          output: callRecord.output,
+          ms: callRecord.ms,
+          note: callRecord.note,
+        });
+        logSession('tool', entry.text, undefined, entry.detail);
+      },
+      options: { sleep },
+    });
+  } finally {
+    announceGoal('');
+    if (!signal.aborted) await sleep(TURN_ERRORS_GRACE_MS);
+    const watch = turnWatch;
+    turnWatch = null;
+    syncConsoleCapture();
+
+    const end = signal.aborted ? 'stopped' : (result ? result.end : 'provider-error');
+    const report = TR.buildTurnReport({
+      end,
+      reply: '',
+      tools: watch.tools,
+      pageErrors: watch.pageErrors,
+      limit: recording.steps.length,
+    });
+
+    if (result && Array.isArray(result.assertionResults)) {
+      const failedAssertions = result.assertionResults.filter((a) => !a.skipped && !a.ok);
+      for (const a of result.assertionResults) {
+        if (a.skipped) continue;
+        report.items.push((a.ok ? '✔ ' : '✖ ') + a.message);
+      }
+      if (failedAssertions.length && report.level === 'ok') {
+        report.level = 'fail';
+        report.title = 'Assertion failed: ' + failedAssertions[0].message;
+      }
+    }
+
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1) + 's';
+    const usageText = `0 tokens (0-AI Replay · ${elapsedSec})`;
+    const testCaseMeta = { suiteId: suite.id, ...tc };
+
+    recordTrace(watch, report, end, {
+      mode: 'replay-0ai',
+      model: 'deterministic-0ai',
+      userPrompt: headerText,
+      goal: `0-AI Replay: ${tc.title}`,
+      testCase: testCaseMeta,
+      finalDomSummary: result && result.finalDom,
+      submitForms: Boolean(recording.environment && recording.environment.submitForms),
+    });
+
+    renderTurnReport(report, usageText, {
+      recording,
+      onRerecordAi: report.level !== 'ok' ? () => {
+        state.activeTestCase = testCaseMeta;
+        useSuggestion(tc.prompt, { shiftKey: true });
+      } : null,
+    });
+
+    const summaryLine = report.level === 'ok'
+      ? `⚡ 0-AI Replay passed (${watch.tools.length}/${recording.steps.length} steps in ${elapsedSec}, 0 LLM tokens).`
+      : `⚠️ 0-AI Replay finished with status "${report.title}" (${watch.tools.length}/${recording.steps.length} steps).`;
+    addMessage('assistant', summaryLine);
+    state.messages.push({ role: 'assistant', content: summaryLine });
+    saveCurrentChatSession();
+
+    state.busy = false;
+    agentAbort = null;
+    updateSendState();
+    renderCatalogStudio();
+    els.input.focus();
   }
 }
 
@@ -4398,6 +4784,12 @@ if (els.submitFormsToggle) {
     chrome.storage.local.set({ submitForms: state.submitForms });
   });
 }
+if (els.autoRecordReplayToggle) {
+  els.autoRecordReplayToggle.addEventListener('change', () => {
+    state.autoRecordReplay = els.autoRecordReplayToggle.checked;
+    chrome.storage.local.set({ autoRecordReplay: state.autoRecordReplay });
+  });
+}
 
 if (els.limitRoundsToggle) {
   els.limitRoundsToggle.addEventListener('change', () => {
@@ -4770,6 +5162,7 @@ if (els.copilotCopyCodeBtn) {
     'sendOnChipClick',
     'limitRounds',
     'submitForms',
+    'autoRecordReplay',
     'maxToolSteps',
     'recordSession',
     'showVirtualCursor',
@@ -4783,6 +5176,7 @@ if (els.copilotCopyCodeBtn) {
     'catalogToken',
     'catalogSyncedAt',
     'webmcp_catalog_cache',
+    'webmcp_recordings_v1',
     'chatSessions',
     'agentTrace',
     'recordingsIndex',
@@ -4795,6 +5189,8 @@ if (els.copilotCopyCodeBtn) {
   state.agentTrace = Array.isArray(stored.agentTrace) ? stored.agentTrace : [];
   state.recordingsIndex = Array.isArray(stored.recordingsIndex) ? stored.recordingsIndex : [];
   state.pageConsoleHistory = Array.isArray(stored.pageConsoleHistory) ? stored.pageConsoleHistory : [];
+  state.deterministicRecordings = (stored.webmcp_recordings_v1 && typeof stored.webmcp_recordings_v1 === 'object' && !Array.isArray(stored.webmcp_recordings_v1))
+    ? stored.webmcp_recordings_v1 : {};
   state.updateCheckCache = stored.updateCheckCache || null;
   state.dismissedUpdateVersion = stored.dismissedUpdateVersion || '';
   els.confirmTools.checked = Boolean(stored.confirmTools);
@@ -4802,6 +5198,8 @@ if (els.copilotCopyCodeBtn) {
   state.limitRounds = stored.limitRounds !== false;
   state.submitForms = stored.submitForms === true;
   if (els.submitFormsToggle) els.submitFormsToggle.checked = state.submitForms;
+  state.autoRecordReplay = stored.autoRecordReplay !== false;
+  if (els.autoRecordReplayToggle) els.autoRecordReplayToggle.checked = state.autoRecordReplay;
   state.maxToolSteps = normalizeMaxSteps(stored.maxToolSteps);
   if (els.limitRoundsToggle) els.limitRoundsToggle.checked = state.limitRounds;
   if (els.maxRoundsInput) els.maxRoundsInput.value = state.maxToolSteps;

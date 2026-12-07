@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0
+
+- **Grabación y Replay Determinístico 0-IA.** Al ejecutar un caso del catálogo con IA y pasar
+  (`Done`), la extensión poda llamadas de control (`wait` y reintentos fallidos recuperados),
+  detecta correlaciones de valores entre outputs y argumentos posteriores (`{{steps.N.result.path}}`),
+  parametriza fechas (`{{fn:daysFromToday:N}}`) y emails (`{{fn:uniqueEmail:prefix}}`), redacta
+  secretos (`{{env:TEST_...}}`) y guarda automáticamente un recording compacto en
+  `chrome.storage.local` (`webmcp_recordings_v1`).
+- **Botón `⚡ Replay` sin tokens en `📋 Catalog`.** Los QA pueden re-ejecutar cualquier caso grabado
+  con **0 llamadas al LLM** (resiliente a SPA y recargas vía polling de disponibilidad de tools),
+  ver el informe de turno con aserciones determinísticas y pulsar `🔄 Re-record with AI` si la web
+  cambia.
+- **Exportación a Playwright (`.spec.ts`) y Recording JSON (`v1.0.0`).** Disponibles tanto en el
+  *Debug Dashboard* (`debug.html`) como en los informes de turno y en `📋 Catalog`, junto con el
+  micro-harness standalone sin dependencias (`e2e/helpers/webmcp-harness.js`) para CI/CD sin LLM.
+- **Metadatos enriquecidos en `page-hook.js`.** Cada ejecución devuelve `meta` (`toolType`,
+  `submitForm`, `urlBefore`, `urlAfter`, `frameUrl`, `durationMs`, `inputSchema`) de forma
+  retrocompatible, más la acción `dom-summary` para aserciones finales.
+
 ## 0.8.3
 
 - **Aviso de nueva release disponible.** La extensión comprueba de forma cacheada (cada 6 horas)

@@ -51,12 +51,14 @@
       }
       const answer = await askPage(message.action, message.payload);
       try {
-        port.postMessage({
+        const msg = {
           type: 'response',
           id: message.id,
           result: answer.result,
           error: answer.error,
-        });
+        };
+        if (answer.meta !== undefined && answer.meta !== null) msg.meta = answer.meta;
+        port.postMessage(msg);
       } catch (_) { /* the panel was closed */ }
     });
 
@@ -77,7 +79,9 @@
 
       pending.set(id, (data) => {
         clearTimeout(timer);
-        resolve({ result: data.result, error: data.error });
+        const out = { result: data.result, error: data.error };
+        if (data.meta !== undefined && data.meta !== null) out.meta = data.meta;
+        resolve(out);
       });
 
       window.postMessage({ channel: TO_PAGE, id, action, payload }, '*');

@@ -101,7 +101,7 @@ function bootHook({ modelContext = null, forms = [], readyState = 'loading', con
         if (!data || data.channel !== FROM_PAGE || data.id !== id) return;
         clearTimeout(timer);
         windowTarget.removeEventListener('message', onMessage);
-        resolve({ result: data.result, error: data.error });
+        resolve({ result: data.result, error: data.error, meta: data.meta || null });
       };
       windowTarget.addEventListener('message', onMessage);
       windowShim.postMessage({ channel: TO_PAGE, id, action, payload });
@@ -461,4 +461,28 @@ test('the E2E setting, or toolautosubmit, submits the form and reports what the 
   hook = bootHook({ forms: [reviewOnly] });
   ({ result } = await hook.ask('execute', { name: 'complete_booking', args: {} }, 3000));
   assert.strictEqual(reviewOnly.submits, 0, 'toolautosubmit="false" means review, not submit');
+});
+
+test('execute returns structured meta alongside result and dom-summary returns page metadata', async () => {
+  const form = bookingForm();
+  const hook = bootHook({ forms: [form] });
+  hook.windowShim.location = { href: 'https://demo.test/#/book' };
+  hook.windowShim.innerWidth = 1280;
+  hook.windowShim.innerHeight = 800;
+  hook.documentShim.title = 'Book Room';
+  hook.documentShim.body = { innerText: 'Reservation Form' };
+
+  const execRes = await hook.ask('execute', { name: 'complete_booking', args: { firstName: 'Ana' }, submitForms: true }, 3000);
+  assert.strictEqual(execRes.error, null);
+  assert.ok(execRes.meta);
+  assert.strictEqual(execRes.meta.toolType, 'declarative');
+  assert.strictEqual(execRes.meta.submitForm, true);
+  assert.strictEqual(execRes.meta.urlBefore, 'https://demo.test/#/book');
+
+  const domRes = await hook.ask('dom-summary', null);
+  assert.strictEqual(domRes.error, null);
+  assert.strictEqual(domRes.result.url, 'https://demo.test/#/book');
+  assert.strictEqual(domRes.result.title, 'Book Room');
+  assert.deepStrictEqual(domRes.result.viewport, { width: 1280, height: 800 });
+  assert.strictEqual(domRes.result.textSnippet, 'Reservation Form');
 });

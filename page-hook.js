@@ -745,13 +745,59 @@
     }
   }
 
+  function safeHref() {
+    try {
+      return (window && window.location && typeof window.location.href === 'string') ? window.location.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function collectTexts(selector, limit, maxChars) {
+    const out = [];
+    try {
+      if (!document || typeof document.querySelectorAll !== 'function') return out;
+      const seen = new Set();
+      for (const el of document.querySelectorAll(selector)) {
+        const raw = (el && (el.innerText || el.textContent)) ? String(el.innerText || el.textContent) : '';
+        const text = raw.replace(/\s+/g, ' ').trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        out.push(text.slice(0, maxChars));
+        if (out.length >= limit) break;
+      }
+    } catch (_) { /* noop */ }
+    return out;
+  }
+
+  function getDomSummary() {
+    let textSnippet = '';
+    try {
+      const raw = document && document.body ? (document.body.innerText || document.body.textContent || '') : '';
+      textSnippet = String(raw).replace(/\s+/g, ' ').trim().slice(0, 800);
+    } catch (_) { /* noop */ }
+    return {
+      url: safeHref(),
+      title: (document && typeof document.title === 'string') ? document.title : '',
+      viewport: {
+        width: Number(window && window.innerWidth) || 0,
+        height: Number(window && window.innerHeight) || 0,
+      },
+      headings: collectTexts('h1, h2', 4, 160),
+      alerts: collectTexts('[role="alert"], [aria-live], .confirmation, .status, .toast', 4, 200),
+      textSnippet,
+    };
+  }
+
   window.addEventListener('message', async (event) => {
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.channel !== TO_PAGE || typeof data.id !== 'string') return;
 
-    const reply = (result, error) => {
-      window.postMessage({ channel: FROM_PAGE, id: data.id, result, error: error || null }, '*');
+    const reply = (result, error, meta) => {
+      const msg = { channel: FROM_PAGE, id: data.id, result, error: error || null };
+      if (meta !== undefined && meta !== null) msg.meta = meta;
+      window.postMessage(msg, '*');
     };
 
     try {
@@ -759,7 +805,43 @@
         reply(serializable(await snapshot(data.payload)));
       } else if (data.action === 'execute') {
         const payload = data.payload || {};
-        reply(serializable(await executeTool(payload.name, payload.args, payload.origin, { submitForms: Boolean(payload.submitForms) })));
+        const urlBefore = safeHref();
+        const started = Date.now();
+        const isDecl = Boolean(findDeclarativeForm(payload.name));
+        const toolType = isDecl ? 'declarative' : (registrationOf(payload.name) === 'declarative' ? 'declarative' : 'javascript');
+        const regEntry = registry.get(payload.name);
+        const inputSchema = regEntry && regEntry.descriptor ? regEntry.descriptor.inputSchema : null;
+        try {
+          const res = await executeTool(payload.name, payload.args, payload.origin, { submitForms: Boolean(payload.submitForms) });
+          const urlAfter = safeHref();
+          const submitForm = Boolean(
+            toolType === 'declarative'
+            && ((res && res.submitted === true) || (Boolean(payload.submitForms) && !(res && res.submitted === false)))
+          );
+          const meta = serializable({
+            toolType,
+            submitForm,
+            urlBefore,
+            urlAfter,
+            frameUrl: urlBefore,
+            durationMs: Math.max(0, Date.now() - started),
+            inputSchema,
+          });
+          reply(serializable(res), null, meta);
+        } catch (execErr) {
+          const meta = serializable({
+            toolType,
+            submitForm: Boolean(toolType === 'declarative' && payload.submitForms),
+            urlBefore,
+            urlAfter: safeHref(),
+            frameUrl: urlBefore,
+            durationMs: Math.max(0, Date.now() - started),
+            inputSchema,
+          });
+          reply(null, String((execErr && execErr.message) || execErr), meta);
+        }
+      } else if (data.action === 'dom-summary') {
+        reply(serializable(getDomSummary()));
       } else if (data.action === 'console-capture') {
         setConsoleCapture(data.payload && data.payload.enabled);
         reply({ ok: true });

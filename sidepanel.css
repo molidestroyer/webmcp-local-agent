@@ -1735,7 +1735,53 @@ body {
 .ado-actions {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
   white-space: nowrap;
+}
+.ado-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.ado-title-row .ado-title {
+  margin-bottom: 0;
+}
+.ado-badge-0ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.btn-small--replay {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+.btn-small--replay:hover {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: #34d399;
+}
+.turn-report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.turn-report__saved {
+  font-size: 11px;
+  color: #34d399;
+  font-weight: 500;
 }
 .btn-small--danger:hover {
   border-color: var(--red);

@@ -554,6 +554,25 @@ lines. Two things it is easy to get wrong:
 - The quota is refreshed at panel open, around each Copilot turn, and on switching to a
   Copilot model when older than `QUOTA_STALE_MS`. No timer: an idle panel makes no requests.
 
+## Deterministic 0-AI Replay & Playwright Export (0.9.0)
+
+- **Retrocompatible `meta` on `execute`:** `page-hook.js` sends `{ result, error, meta }` (never
+  wrapping `result`), capturing `toolType` (`javascript`/`declarative`), `submitForm`, `urlBefore`,
+  `urlAfter`, `frameUrl`, `durationMs` and `inputSchema`. `content.js` and `background.js` forward
+  `meta` untouched. `page-hook.js` also answers `dom-summary` for final deterministic assertions.
+- **CSP-safe template engine (`lib/template-resolver.js`):** Zero `eval` / `new Function` (MV3
+  CSP compliant). Resolves `{{steps.<idx>.result.<path>}}` (throwing `CorrelationResolutionError`
+  instead of passing `"undefined"`), `{{fn:daysFromToday:N}}`, `{{fn:uniqueEmail:prefix}}`,
+  `{{fn:uuid}}`, and `{{env:VAR}}`.
+- **Single JSON artifact (`lib/trace-exporter.js`):** `RecordedWebMCPExecution` v1.0.0 feeds both
+  the in-extension 0-AI runner (`lib/deterministic-runner.js`, stored under `webmcp_recordings_v1`
+  keyed by `suiteId::caseId`) and CI/CD Playwright export (`lib/playwright-generator.js` +
+  `e2e/helpers/webmcp-harness.js`).
+- **0-AI Replay in `📋 Catalog` & `debug.html`:** Passing AI runs from a Catalog test case
+  auto-save when `state.autoRecordReplay` is enabled (Settings → Agent Limits). Replays record
+  into `agentTrace` with `mode: 'replay-0ai'` and `model: 'deterministic-0ai'` so Debug Dashboard
+  inspects and exports them identically to AI runs.
+
 ## Running it
 
 ```bash

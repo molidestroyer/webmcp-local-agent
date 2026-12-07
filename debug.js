@@ -11,6 +11,8 @@
   const DR = globalThis.__WebMCPDebugReport;
   const AT = globalThis.__WebMCPAgentTrace;
   const Folder = globalThis.__WebMCPRecordingsFolder;
+  const TE = globalThis.__WebMCPTraceExporter;
+  const PWG = globalThis.__WebMCPPlaywrightGenerator;
 
   const els = {
     subtitle: document.getElementById('dbg-subtitle'),
@@ -19,6 +21,8 @@
     refreshBtn: document.getElementById('refresh-btn'),
     copyAllBtn: document.getElementById('copy-all-btn'),
     downloadMdBtn: document.getElementById('download-md-btn'),
+    downloadRecordingJsonBtn: document.getElementById('download-recording-json-btn'),
+    downloadPlaywrightBtn: document.getElementById('download-playwright-btn'),
     kpiTokens: document.getElementById('kpi-tokens'),
     kpiTokensSub: document.getElementById('kpi-tokens-sub'),
     kpiTurns: document.getElementById('kpi-turns'),
@@ -157,10 +161,19 @@
     const { session, consoleLogs, recordings, toolCalls } = data;
 
     if (els.subtitle) {
-      els.subtitle.textContent = session
+      const modes = new Set(data.turns.map((t) => (t && t.mode === 'replay-0ai' ? 'replay-0ai' : 'ai')));
+      const modeLabel = modes.size === 0
+        ? ''
+        : (modes.size > 1 ? 'Mode: Mixed (AI + 0-AI Replay)' : (modes.has('replay-0ai') ? 'Mode: Deterministic Replay (0 AI)' : 'Mode: AI Agent'));
+      const base = session
         ? `${session.domain || 'local'} · ${session.url || ''}`
         : 'Showing telemetry across all tracked turns';
+      els.subtitle.textContent = modeLabel ? `${modeLabel} · ${base}` : base;
     }
+
+    const hasExportableTools = toolCalls.some((t) => t && t.name !== 'wait');
+    if (els.downloadRecordingJsonBtn) els.downloadRecordingJsonBtn.disabled = !hasExportableTools;
+    if (els.downloadPlaywrightBtn) els.downloadPlaywrightBtn.disabled = !hasExportableTools;
 
     const ctxPrimary = summary.hasUsage
       ? DR.formatCompact(summary.lastInput || summary.peakInput)
@@ -242,7 +255,8 @@
       goal.textContent = `#${t.n || '?'} · ${userPrompt}`;
       const meta = document.createElement('div');
       meta.className = 'turn-card__meta';
-      meta.textContent = `${t.at || ''} · ${t.model || ''} · ${t.verdict || t.end || '?'} · ${t.nudges || 0} nudge(s)`;
+      const modeBadge = t.mode === 'replay-0ai' ? '⚡ Replay (0 AI)' : '🤖 AI Agent';
+      meta.textContent = `${modeBadge} · ${t.at || ''} · ${t.model || ''} · ${t.verdict || t.end || '?'} · ${t.nudges || 0} nudge(s)`;
       head.append(goal, meta);
       card.appendChild(head);
 
@@ -296,6 +310,21 @@
       const codeName = document.createElement('code');
       codeName.textContent = tc.name;
       tdName.appendChild(codeName);
+      if (tc.toolType === 'declarative') {
+        const typeNote = document.createElement('div');
+        typeNote.style.fontSize = '10px';
+        typeNote.style.color = '#93c5fd';
+        typeNote.textContent = tc.submitForm ? 'declarative · submit' : 'declarative · fill';
+        tdName.appendChild(typeNote);
+      }
+      if (tc.urlBefore && tc.urlAfter && tc.urlBefore !== tc.urlAfter) {
+        const navNote = document.createElement('div');
+        navNote.style.fontSize = '10px';
+        navNote.style.color = '#34d399';
+        navNote.textContent = '↪ navigated';
+        navNote.title = `${tc.urlBefore} -> ${tc.urlAfter}`;
+        tdName.appendChild(navNote);
+      }
 
       const tdStatus = document.createElement('td');
       const pill = document.createElement('span');
@@ -563,18 +592,51 @@
     copyText(md, els.copyAllBtn);
   });
 
+  function triggerDownload(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function buildRecordingFromCurrentView() {
+    if (!TE) return null;
+    const data = currentViewData();
+    return TE.compileExecutionToRecording({
+      session: data.session,
+      turns: data.turns,
+      consoleLogs: data.consoleLogs,
+    });
+  }
+
   els.downloadMdBtn.addEventListener('click', () => {
     const data = currentViewData();
     const untrimmed = Boolean(els.untrimmedToggle && els.untrimmedToggle.checked);
     const md = DR.formatDebugMarkdown({ ...data, untrimmed });
-    const blob = new Blob([md], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `webmcp-debug-${selectedSessionId || 'report'}.md`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerDownload(`webmcp-debug-${selectedSessionId || 'report'}.md`, md, 'text/markdown');
   });
+
+  if (els.downloadRecordingJsonBtn) {
+    els.downloadRecordingJsonBtn.addEventListener('click', () => {
+      const rec = buildRecordingFromCurrentView();
+      if (!rec || !rec.steps.length) return;
+      const slug = PWG ? PWG.slugify(rec.title) : (selectedSessionId || 'recording');
+      triggerDownload(`${slug}.recording.json`, JSON.stringify(rec, null, 2), 'application/json;charset=utf-8');
+    });
+  }
+
+  if (els.downloadPlaywrightBtn) {
+    els.downloadPlaywrightBtn.addEventListener('click', () => {
+      const rec = buildRecordingFromCurrentView();
+      if (!rec || !rec.steps.length || !PWG) return;
+      const spec = PWG.generatePlaywrightSpec(rec);
+      const slug = PWG.slugify(rec.title);
+      triggerDownload(`${slug}.spec.ts`, spec, 'text/typescript;charset=utf-8');
+    });
+  }
 
   els.copyTokensBtn.addEventListener('click', () => {
     const { summary, ctxDrivers, drivers, hints } = DR.topTokenDrivers(currentViewData().turns);

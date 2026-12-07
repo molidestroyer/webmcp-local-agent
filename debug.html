@@ -26,6 +26,8 @@
       <button id="refresh-btn" class="dbg-btn" type="button" title="Reload telemetry from storage">🔄 Refresh</button>
       <button id="copy-all-btn" class="dbg-btn dbg-btn--primary" type="button" title="Copy full Markdown debug report for an AI agent">📋 Copy Full Report (MD)</button>
       <button id="download-md-btn" class="dbg-btn" type="button" title="Download Markdown report">⬇ .md</button>
+      <button id="download-recording-json-btn" class="dbg-btn" type="button" title="Export pruned, correlated RecordedWebMCPExecution JSON (v1.0.0)">⬇ Recording (.json)</button>
+      <button id="download-playwright-btn" class="dbg-btn" type="button" title="Export deterministic 0-AI Playwright test (.spec.ts)">🎭 Playwright (.spec.ts)</button>
     </div>
   </header>
 
@@ -174,6 +176,9 @@
   <script src="lib/recordings-folder.js"></script>
   <script src="lib/agent-trace.js"></script>
   <script src="lib/debug-report.js"></script>
+  <script src="lib/template-resolver.js"></script>
+  <script src="lib/trace-exporter.js"></script>
+  <script src="lib/playwright-generator.js"></script>
   <script src="debug.js"></script>
 </body>
 </html>
