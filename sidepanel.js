@@ -167,6 +167,10 @@ const els = {
   catalogAddSuiteBtn: document.getElementById('catalog-add-suite-btn'),
   catalogAddCaseBtn: document.getElementById('catalog-add-case-btn'),
   catalogExportBtn: document.getElementById('catalog-export-btn'),
+  catalogExportPortableBtn: document.getElementById('catalog-export-portable-btn'),
+  catalogExport0aiBtn: document.getElementById('catalog-export-0ai-btn'),
+  catalogImport0aiBtn: document.getElementById('catalog-import-0ai-btn'),
+  catalogImport0aiInput: document.getElementById('catalog-import-0ai-input'),
   catalogCopyBtn: document.getElementById('catalog-copy-btn'),
   catalogSuitesCount: document.getElementById('catalog-suites-count'),
   catalogSuitesList: document.getElementById('catalog-suites-list'),
@@ -730,9 +734,26 @@ function downloadTextFile(filename, content, mime = 'text/plain;charset=utf-8') 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function getDeterministicRecording(suiteId, caseId) {
-  if (!C || !state.deterministicRecordings) return null;
-  return state.deterministicRecordings[C.recordingKey(suiteId, caseId)] || null;
+function getDeterministicRecording(suiteId, caseId, fallbackTc = null) {
+  if (!C) return null;
+  const fromStore = state.deterministicRecordings
+    ? state.deterministicRecordings[C.recordingKey(suiteId, caseId)]
+    : null;
+  if (fromStore && C.isValidRecording(fromStore)) return fromStore;
+  if (fallbackTc && C.isValidRecording(fallbackTc.recording)) return fallbackTc.recording;
+  return null;
+}
+
+async function hydrateEmbeddedRecordings(catalogData, { overwrite = false } = {}) {
+  if (!C || !catalogData) return { added: 0, updated: 0, skipped: 0 };
+  const embedded = C.extractEmbeddedRecordings(catalogData);
+  if (!Object.keys(embedded).length) return { added: 0, updated: 0, skipped: 0 };
+  const res = C.mergeRecordings(state.deterministicRecordings, embedded, { overwrite });
+  if (res.added > 0 || res.updated > 0) {
+    state.deterministicRecordings = res.merged;
+    await C.saveAllRecordings(res.merged);
+  }
+  return res;
 }
 
 async function saveDeterministicRecordingForCase(suiteId, caseId, recording) {
@@ -997,7 +1018,7 @@ function renderCatalogStudio() {
     priBadge.textContent = tc.priority;
     tdPri.appendChild(priBadge);
 
-    const rec = getDeterministicRecording(selectedSuite.id, tc.id);
+    const rec = getDeterministicRecording(selectedSuite.id, tc.id, tc);
     const tdBody = document.createElement('td');
     const titleRow = document.createElement('div');
     titleRow.className = 'ado-title-row';
@@ -1199,6 +1220,7 @@ async function loadLocalCatalogFile(file) {
     if (els.catalogLocalFields) els.catalogLocalFields.hidden = false;
     if (els.catalogLocalFilename) els.catalogLocalFilename.textContent = file.name;
 
+    await hydrateEmbeddedRecordings(state.catalogData);
     renderCatalogStatus();
     renderCatalogStudio();
     await chrome.storage.local.set({
@@ -1241,6 +1263,7 @@ async function syncCatalog() {
   if (mode === 'demo') {
     state.catalogData = JSON.parse(JSON.stringify(C.DEMO_SAMPLE_CATALOG));
     state.selectedSuiteId = state.catalogData.rules.length ? state.catalogData.rules[0].id : null;
+    await hydrateEmbeddedRecordings(state.catalogData);
     renderCatalogStatus();
     renderCatalogStudio();
     await chrome.storage.local.set({
@@ -1293,6 +1316,7 @@ async function syncCatalog() {
     state.catalogData = res.data;
     state.selectedSuiteId = res.data.rules.length ? res.data.rules[0].id : null;
     state.catalogSyncedAt = Date.now();
+    await hydrateEmbeddedRecordings(state.catalogData);
     renderCatalogStatus();
 
     renderCatalogStudio();
@@ -4189,15 +4213,60 @@ if (els.catalogExportBtn) {
   els.catalogExportBtn.addEventListener('click', () => {
     if (!C) return;
     const json = C.exportCatalogJson(state.catalogData);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = state.catalogLocalName && state.catalogLocalName.endsWith('.json')
+    const filename = state.catalogLocalName && state.catalogLocalName.endsWith('.json')
       ? state.catalogLocalName
       : 'catalog.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadTextFile(filename, json, 'application/json;charset=utf-8');
+  });
+}
+if (els.catalogExportPortableBtn) {
+  els.catalogExportPortableBtn.addEventListener('click', () => {
+    if (!C) return;
+    const json = C.exportCatalogJson(state.catalogData, {
+      recordings: state.deterministicRecordings,
+      includeRecordings: true,
+    });
+    const base = state.catalogLocalName && state.catalogLocalName.endsWith('.json')
+      ? state.catalogLocalName.replace(/\.json$/i, '')
+      : 'webmcp-catalog';
+    downloadTextFile(`${base}-with-0ai.json`, json, 'application/json;charset=utf-8');
+  });
+}
+if (els.catalogExport0aiBtn) {
+  els.catalogExport0aiBtn.addEventListener('click', () => {
+    if (!C) return;
+    const count = Object.keys(state.deterministicRecordings || {}).length;
+    if (!count) {
+      showStatus('No 0-AI recordings saved yet. Run a catalog test case with AI (or load the Demo Catalog) first.');
+      return;
+    }
+    const json = C.exportRecordingsBundle(state.deterministicRecordings);
+    downloadTextFile('webmcp-0ai-recordings.json', json, 'application/json;charset=utf-8');
+  });
+}
+if (els.catalogImport0aiBtn && els.catalogImport0aiInput) {
+  els.catalogImport0aiBtn.addEventListener('click', () => els.catalogImport0aiInput.click());
+  els.catalogImport0aiInput.addEventListener('change', async () => {
+    const file = els.catalogImport0aiInput.files && els.catalogImport0aiInput.files[0];
+    els.catalogImport0aiInput.value = '';
+    if (!file || !C) return;
+    try {
+      const text = await file.text();
+      const parsed = C.parseRecordingsBundle(text, { defaultSuiteId: state.selectedSuiteId || '' });
+      if (!parsed.ok) {
+        showStatus('Import 0-AI failed: ' + parsed.error);
+        return;
+      }
+      const merged = C.mergeRecordings(state.deterministicRecordings, parsed.recordings, { overwrite: true });
+      state.deterministicRecordings = merged.merged;
+      await C.saveAllRecordings(merged.merged);
+      renderCatalogStudio();
+      const orig = els.catalogImport0aiBtn.textContent;
+      els.catalogImport0aiBtn.textContent = `✔ +${merged.added + merged.updated}`;
+      setTimeout(() => { els.catalogImport0aiBtn.textContent = orig; }, 1800);
+    } catch (err) {
+      showStatus('Import 0-AI failed: ' + String((err && err.message) || err));
+    }
   });
 }
 if (els.catalogCopyBtn) {
@@ -5283,6 +5352,10 @@ if (els.copilotCopyCodeBtn) {
   }
   if (state.catalogData && Array.isArray(state.catalogData.rules) && state.catalogData.rules.length) {
     state.selectedSuiteId = state.catalogData.rules[0].id;
+  }
+  await hydrateEmbeddedRecordings(state.catalogData);
+  if (state.catalogSourceMode === 'demo' && C) {
+    await hydrateEmbeddedRecordings(C.DEMO_SAMPLE_CATALOG);
   }
 
   renderCatalogStatus();

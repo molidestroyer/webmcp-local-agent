@@ -193,6 +193,10 @@
           <button id="catalog-add-suite-btn" class="btn-small" type="button" title="Create a new Test Suite">+ Suite</button>
           <button id="catalog-add-case-btn" class="btn-small" type="button" title="Add a Test Case to the selected suite">+ Case</button>
           <button id="catalog-export-btn" class="btn-small" type="button" title="Download catalog as JSON">⬇ Export</button>
+          <button id="catalog-export-portable-btn" class="btn-small btn-small--replay" type="button" title="Download portable catalog.json with all 0-AI recordings embedded so teammates can replay with 0 tokens">⬇ + 0-AI</button>
+          <button id="catalog-export-0ai-btn" class="btn-small" type="button" title="Export standalone 0-AI recordings bundle JSON">📦 0-AI</button>
+          <button id="catalog-import-0ai-btn" class="btn-small" type="button" title="Import 0-AI recordings from a bundle, a .recording.json, or a portable catalog.json">📥 0-AI</button>
+          <input type="file" id="catalog-import-0ai-input" accept=".json,application/json" hidden>
           <button id="catalog-copy-btn" class="btn-small" type="button" title="Copy catalog JSON to clipboard">📋 Copy</button>
         </div>
       </div>
@@ -577,7 +581,7 @@
       <div class="setting-card">
         <div class="field-label field-label--row">
           <span>Extension Updates</span>
-          <span id="app-version-label" class="hint">v0.9.2</span>
+          <span id="app-version-label" class="hint">v0.9.3</span>
         </div>
         <div class="update-settings-row">
           <span id="update-status-text" class="hint">Checking GitHub releases…</span>

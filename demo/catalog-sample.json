@@ -12,7 +12,110 @@
       "suggestedPrompts": [
         {
           "title": "E2E · Full booking script (ES) — asks for things the site lacks",
-          "prompt": "Actúa como mi asistente de viajes y completa el proceso de reserva en la web siguiendo este flujo paso a paso:\n\n1. Búsqueda y Selección de Hotel:\n   - Destino: París\n   - Fechas: Entrada el 16 de octubre de 2026 y salida el 19 de octubre de 2026 (3 noches)\n   - Huéspedes: 2 adultos\n   - Selecciona el hotel \"Le Champs-Élysées\".\n\n2. Inspección y Configuración de Habitación:\n   - Consulta los detalles y servicios de \"Le Champs-Élysées\".\n   - Elige una habitación de categoría \"Suite\".\n   - Asegúrate de incluir el régimen con desayuno y de añadir el extra/acceso a Spa si está disponible como opción.\n\n3. Formalización de la Reserva (Checkout):\n   - Rellena el formulario de reserva con estos datos:\n     * Nombre: Carlos\n     * Apellidos: Mendoza Ramos\n     * Email: carlos.mendoza.demo@example.com\n     * Teléfono: +34 612 345 678\n   - Acepta los términos y la política de cancelación.\n   - Envía el formulario para confirmar la reserva.\n\n4. Resultado Final:\n   - Muéstrame el resumen final que incluya el número o código de confirmación de la reserva y el precio total."
+          "prompt": "Actúa como mi asistente de viajes y completa el proceso de reserva en la web siguiendo este flujo paso a paso:\n\n1. Búsqueda y Selección de Hotel:\n   - Destino: París\n   - Fechas: Entrada el 16 de octubre de 2026 y salida el 19 de octubre de 2026 (3 noches)\n   - Huéspedes: 2 adultos\n   - Selecciona el hotel \"Le Champs-Élysées\".\n\n2. Inspección y Configuración de Habitación:\n   - Consulta los detalles y servicios de \"Le Champs-Élysées\".\n   - Elige una habitación de categoría \"Suite\".\n   - Asegúrate de incluir el régimen con desayuno y de añadir el extra/acceso a Spa si está disponible como opción.\n\n3. Formalización de la Reserva (Checkout):\n   - Rellena el formulario de reserva con estos datos:\n     * Nombre: Carlos\n     * Apellidos: Mendoza Ramos\n     * Email: carlos.mendoza.demo@example.com\n     * Teléfono: +34 612 345 678\n   - Acepta los términos y la política de cancelación.\n   - Envía el formulario para confirmar la reserva.\n\n4. Resultado Final:\n   - Muéstrame el resumen final que incluya el número o código de confirmación de la reserva y el precio total.",
+          "recording": {
+            "schemaVersion": "1.0.0",
+            "suiteId": "chromelabs-hotel-chain",
+            "testCaseId": "TC-01",
+            "title": "E2E · Full booking script (ES) — asks for things the site lacks",
+            "recordedAt": "2026-12-09T00:00:00.000Z",
+            "sourceMode": "ai-agent",
+            "environment": {
+              "initialUrl": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "submitForms": true
+            },
+            "steps": [
+              {
+                "index": 0,
+                "toolName": "search_location",
+                "toolType": "javascript",
+                "submitForm": false,
+                "args": {
+                  "query": "Paris",
+                  "checkin_date": "{{fn:daysFromToday:14}}",
+                  "nights": 3,
+                  "adults": 2
+                },
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/search?q=Paris"
+              },
+              {
+                "index": 1,
+                "toolName": "get_hotel_search_results",
+                "toolType": "javascript",
+                "submitForm": false,
+                "args": {},
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/search?q=Paris",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/search?q=Paris"
+              },
+              {
+                "index": 2,
+                "toolName": "view_hotel",
+                "toolType": "javascript",
+                "submitForm": false,
+                "args": {
+                  "hotel_name_or_id": "{{steps.1.result.hotels.0.id}}"
+                },
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/search?q=Paris",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/hotel/champs"
+              },
+              {
+                "index": 3,
+                "toolName": "lookup_amenity",
+                "toolType": "javascript",
+                "submitForm": false,
+                "args": {
+                  "hotel_id": "{{steps.1.result.hotels.0.id}}",
+                  "amenity": "spa"
+                },
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/hotel/champs",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/hotel/champs?amenity=spa"
+              },
+              {
+                "index": 4,
+                "toolName": "start_booking",
+                "toolType": "javascript",
+                "submitForm": false,
+                "args": {},
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/hotel/champs?amenity=spa",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/book/champs"
+              },
+              {
+                "index": 5,
+                "toolName": "complete_booking",
+                "toolType": "declarative",
+                "submitForm": true,
+                "args": {
+                  "firstName": "Carlos",
+                  "lastName": "Mendoza Ramos",
+                  "email": "{{fn:uniqueEmail:carlos.mendoza.demo}}"
+                },
+                "urlBefore": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/book/champs",
+                "urlAfter": "https://googlechromelabs.github.io/webmcp-tools/demos/hotel-chain/#/book/champs"
+              }
+            ],
+            "assertions": [
+              {
+                "type": "allStepsSucceeded"
+              },
+              {
+                "type": "lastResultFieldTruthy",
+                "path": "submitted"
+              },
+              {
+                "type": "domTextIncludes",
+                "value": "Reservation Confirmed",
+                "caseInsensitive": true
+              },
+              {
+                "type": "zeroConsoleErrors"
+              }
+            ]
+          }
         },
         {
           "title": "Book Le Champs-Élysées · 3 nights · 2 adults",

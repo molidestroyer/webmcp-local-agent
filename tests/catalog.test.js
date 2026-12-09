@@ -244,3 +244,69 @@ test('exportCatalogJson formats catalog and round-trips via parseLocalCatalogTex
   assert.strictEqual(parsed.ok, true);
   assert.strictEqual(parsed.data.rules.length, C.DEMO_SAMPLE_CATALOG.rules.length);
 });
+
+test('DEMO_SAMPLE_CATALOG ships a built-in 0-AI recording ready to hydrate with zero tokens', () => {
+  const extracted = C.extractEmbeddedRecordings(C.DEMO_SAMPLE_CATALOG);
+  const rec = extracted['chromelabs-hotel-chain::TC-01'];
+  assert.ok(rec, 'expected built-in 0-AI recording for chromelabs-hotel-chain::TC-01');
+  assert.strictEqual(rec.steps.length, 6);
+  assert.strictEqual(rec.steps[2].args.hotel_name_or_id, '{{steps.1.result.hotels.0.id}}');
+  assert.strictEqual(rec.steps[5].toolType, 'declarative');
+  assert.strictEqual(rec.steps[5].submitForm, true);
+});
+
+test('portable catalog export embeds recordings and parseRecordingsBundle imports all 3 formats', () => {
+  const baseCatalog = {
+    version: '1.0',
+    rules: [
+      {
+        id: 'payroll',
+        name: 'Payroll Suite',
+        suggestedPrompts: [
+          { id: 'TC-01', title: 'Create employee', prompt: 'Create employee Ana' },
+          'Run payroll',
+        ],
+      },
+    ],
+  };
+  const sampleRec = {
+    schemaVersion: '1.0.0',
+    suiteId: 'payroll',
+    testCaseId: 'TC-01',
+    title: 'Create employee',
+    steps: [{ index: 0, toolName: 'create_employee', toolType: 'javascript', args: { name: 'Ana' } }],
+    assertions: [{ type: 'allStepsSucceeded' }, { type: 'zeroConsoleErrors' }],
+  };
+  const map = { 'payroll::TC-01': sampleRec };
+
+  // 1. Portable catalog JSON round-trip
+  const portableJson = C.exportCatalogJson(baseCatalog, { recordings: map, includeRecordings: true });
+  const parsedPortable = C.parseRecordingsBundle(portableJson);
+  assert.strictEqual(parsedPortable.ok, true);
+  assert.strictEqual(parsedPortable.format, 'catalog');
+  assert.strictEqual(parsedPortable.count, 1);
+  assert.strictEqual(parsedPortable.recordings['payroll::TC-01'].steps[0].toolName, 'create_employee');
+
+  // 2. Standalone recordings bundle round-trip
+  const bundleJson = C.exportRecordingsBundle(map);
+  const parsedBundle = C.parseRecordingsBundle(bundleJson);
+  assert.strictEqual(parsedBundle.ok, true);
+  assert.strictEqual(parsedBundle.format, 'bundle');
+  assert.strictEqual(parsedBundle.count, 1);
+
+  // 3. Single RecordedWebMCPExecution JSON import
+  const parsedSingle = C.parseRecordingsBundle(JSON.stringify(sampleRec), { defaultSuiteId: 'fallback' });
+  assert.strictEqual(parsedSingle.ok, true);
+  assert.strictEqual(parsedSingle.format, 'single');
+  assert.ok(parsedSingle.recordings['payroll::TC-01']);
+
+  // Merge behavior: non-overwrite preserves existing, overwrite replaces
+  const m1 = C.mergeRecordings(map, { 'payroll::TC-01': { ...sampleRec, title: 'Newer' }, 'payroll::TC-02': sampleRec }, { overwrite: false });
+  assert.strictEqual(m1.added, 1);
+  assert.strictEqual(m1.skipped, 1);
+  assert.strictEqual(m1.merged['payroll::TC-01'].title, 'Create employee');
+
+  const m2 = C.mergeRecordings(map, { 'payroll::TC-01': { ...sampleRec, title: 'Newer' } }, { overwrite: true });
+  assert.strictEqual(m2.updated, 1);
+  assert.strictEqual(m2.merged['payroll::TC-01'].title, 'Newer');
+});

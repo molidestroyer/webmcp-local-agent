@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.3
+
+- **Catálogos portables con grabaciones 0-IA embebidas + Import/Export de bundles.**
+  - Cualquier `catalog.json` (local, remoto o *Demo Sample Catalog*) puede incluir grabaciones 0-IA
+    en `suggestedPrompts[].recording`; al cargarlo, la extensión hidrata automáticamente
+    `webmcp_recordings_v1` sin sobrescribir grabaciones locales previas.
+  - Nuevos botones en `📋 Catalog`: `⬇ + 0-AI` (exporta un único `catalog-with-0ai.json` listo para
+    compartir con todo el equipo), `📦 0-AI` (exporta el bundle `webmcp-0ai-recordings.json`) y
+    `📥 0-AI` (importador inteligente que acepta bundles, catálogos portables o `.recording.json`
+    sueltos de `debug.html`).
+  - **Demo listo con 0 tokens de serie:** `Demo Sample Catalog` (`demo/catalog-sample.json`) incluye
+    ya la grabación 0-IA verificada de 6 pasos para el flujo completo de **Google Hotel Chain**
+    (`TC-01`), lista para pulsar `⚡ Replay` sin configurar Ollama ni Copilot.
+
 ## 0.9.2
 
 - **Regex válidas en `.spec.ts` exportados.** `escapeRegex()` en `lib/playwright-generator.js`

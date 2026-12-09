@@ -572,6 +572,13 @@ lines. Two things it is easy to get wrong:
   auto-save when `state.autoRecordReplay` is enabled (Settings → Agent Limits). Replays record
   into `agentTrace` with `mode: 'replay-0ai'` and `model: 'deterministic-0ai'` so Debug Dashboard
   inspects and exports them identically to AI runs.
+- **Portable 0-AI sharing (0.9.3):** Test cases inside `catalog.json` may carry an optional
+  `recording` (`RecordedWebMCPExecution`), automatically hydrated on catalog load without
+  overwriting local recordings (`extractEmbeddedRecordings` / `mergeRecordings`). Catalog Studio
+  also offers `⬇ + 0-AI` (portable catalog), `📦 0-AI` (standalone `webmcp-recordings-bundle/1.0`)
+  and `📥 0-AI` (imports bundles, portable catalogs, or single `.recording.json` files).
+  `DEMO_SAMPLE_CATALOG` / `demo/catalog-sample.json` ships a ready-to-run 6-step 0-AI recording
+  for Google's Hotel Chain demo (`TC-01`).
 
 ## Running it
 
