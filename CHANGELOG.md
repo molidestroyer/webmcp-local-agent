@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.5
+
+- **Garantía estricta de una sola ejecución ante excepciones en `page-hook.js` y `lib/webmcp-schema.js`.**
+  - Eliminado el `catch (_)` tras `S.callExecuteTool()` en `page-hook.js` que podía caer al
+    callback imperativo `entry.execute()` y duplicar una escritura tras un error en tiempo de ejecución.
+  - Eliminados los reintentos ciegos (`{ arguments, name }`, `JSON.stringify`, `wrappedFormats` y
+    `context.callTool` catch-all) en `page-hook.js` y `lib/webmcp-schema.js`: solo se reintenta
+    el formato de argumento cuando el runtime devuelve un error de parseo previo a la ejecución
+    (`isJsonArgumentError`) o rechaza el objeto `RegisteredTool` antes de invocar la tool.
+  - Nuevos tests unitarios en `tests/page-hook.test.js` y `tests/execute.test.js` garantizando
+    exactamente 1 ejecución en fallos nativos, imperativos y legacy.
+
 ## 0.9.4
 
 - **Preservación estricta de `isError` en sobres MCP.** `e2e/helpers/webmcp-harness.js`,

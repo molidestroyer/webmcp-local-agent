@@ -152,3 +152,15 @@ test('a cached form that later stops working is retried the other way', async ()
   wantsString = false;
   assert.strictEqual(await S.callExecuteTool(context, {}, { a: 1 }), 'object-ok');
 });
+
+test('legacy callTool path in callExecuteTool propagates real errors without retrying', async () => {
+  let calls = 0;
+  const context = {
+    callTool: async () => {
+      calls++;
+      throw new Error('Payroll already locked');
+    },
+  };
+  await assert.rejects(() => S.callExecuteTool(context, { name: 'calculate_draft' }, { id: 1 }), /Payroll already locked/);
+  assert.strictEqual(calls, 1, 'legacy callTool must not replay a failing write');
+});

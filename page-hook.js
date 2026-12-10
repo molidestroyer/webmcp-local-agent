@@ -603,53 +603,51 @@
       return executeDeclarativeForm(declForm, params, options);
     }
 
-    // Primary path for JS registered tools:
+    // Primary path for JS registered tools: never swallow a runtime/business error
+    // and fall through to a fallback callback (that would double-execute writes).
     const resolved = await S.resolveRegisteredTool(contexts, name, origin, window);
     if (resolved) {
-      try {
-        return await S.callExecuteTool(resolved.context, resolved.tool, params);
-      } catch (_) {
-        // Native execution failed, try fallback callback or form submission
-      }
+      return await S.callExecuteTool(resolved.context, resolved.tool, params);
     }
 
-    // Imperative registration: the page handed us the callback itself.
+    // Imperative registration: the page handed us the callback itself. Execute once;
+    // only retry with JSON string if the runtime rejected the argument before running.
     const entry = registry.get(name);
     if (entry && entry.execute) {
       try {
         return await entry.execute(params);
-      } catch (err1) {
-        try {
-          const payload = Object.assign({}, params);
-          if (!('arguments' in payload)) payload.arguments = params;
-          if (!('name' in payload)) payload.name = name;
-          return await entry.execute(payload);
-        } catch (err2) {
-          try {
-            return await entry.execute(JSON.stringify(params));
-          } catch (_) {
-            throw err1;
-          }
+      } catch (err) {
+        if (S.isJsonArgumentError && S.isJsonArgumentError(err)) {
+          return await entry.execute(JSON.stringify(params));
         }
+        throw err;
       }
-    }
-
-    // Declarative form fallback in DOM
-    const form = findDeclarativeForm(name);
-    if (form) {
-      return executeDeclarativeForm(form, params, options);
     }
 
     // Older shapes, and only for contexts that do not implement the current
     // one: calling these first and swallowing the resulting TypeError would
-    // hide real failures.
+    // hide real failures. Never retry non-parse errors.
     for (const context of contexts) {
       if (S.supportsRegisteredToolApi(context)) continue;
       if (isFn(context.callTool)) {
-        try { return await context.callTool(name, params); } catch (_) { return await context.callTool(name, JSON.stringify(params)); }
+        try {
+          return await context.callTool(name, params);
+        } catch (err) {
+          if (S.isJsonArgumentError && S.isJsonArgumentError(err)) {
+            return await context.callTool(name, JSON.stringify(params));
+          }
+          throw err;
+        }
       }
       if (isFn(context.executeTool)) {
-        try { return await context.executeTool(name, params); } catch (_) { return await context.executeTool(name, JSON.stringify(params)); }
+        try {
+          return await context.executeTool(name, params);
+        } catch (err) {
+          if (S.isJsonArgumentError && S.isJsonArgumentError(err)) {
+            return await context.executeTool(name, JSON.stringify(params));
+          }
+          throw err;
+        }
       }
     }
 

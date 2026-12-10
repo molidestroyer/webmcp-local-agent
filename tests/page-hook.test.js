@@ -486,3 +486,63 @@ test('execute returns structured meta alongside result and dom-summary returns p
   assert.deepStrictEqual(domRes.result.viewport, { width: 1280, height: 800 });
   assert.strictEqual(domRes.result.textSnippet, 'Reservation Form');
 });
+
+// --- Single-execution guarantee on exceptions (no duplicate writes) ---------
+
+test('native executeTool failure propagates immediately without falling through to imperative callback', async () => {
+  let nativeCalls = 0;
+  let fallbackCalls = 0;
+  const modelContext = {
+    registerTool() {},
+    getTools: async () => [{ name: 'save_payrun', origin: 'https://app.test', inputSchema: '{}' }],
+    executeTool: async () => {
+      nativeCalls++;
+      throw new Error('HTTP 500 after saving draft payrun');
+    },
+  };
+  const hook = bootHook({ modelContext });
+  hook.documentShim.modelContext.registerTool({
+    name: 'save_payrun',
+    execute: () => { fallbackCalls++; return 'should not run'; },
+  });
+
+  const { result, error } = await hook.ask('execute', { name: 'save_payrun', args: { period: '2026-12' }, origin: 'https://app.test' });
+  assert.strictEqual(result, null);
+  assert.match(error, /HTTP 500 after saving draft payrun/);
+  assert.strictEqual(nativeCalls, 1, 'native executeTool must run at most once');
+  assert.strictEqual(fallbackCalls, 0, 'must never fall through to imperative fallback after native execution threw');
+});
+
+test('imperative registerTool callback executes exactly once when it throws a business error', async () => {
+  let calls = 0;
+  const hook = bootHook({ modelContext: { registerTool() {} } });
+  hook.documentShim.modelContext.registerTool({
+    name: 'create_employee',
+    execute: async () => {
+      calls++;
+      throw new Error('Upstream backend rejected JSON response after write');
+    },
+  });
+
+  const { result, error } = await hook.ask('execute', { name: 'create_employee', args: { name: 'Ana' } });
+  assert.strictEqual(result, null);
+  assert.match(error, /Upstream backend rejected JSON/);
+  assert.strictEqual(calls, 1, 'imperative callback must never retry on non-parse errors');
+});
+
+test('legacy context.callTool executes exactly once when it throws a business error', async () => {
+  let calls = 0;
+  const hook = bootHook({
+    modelContext: {
+      callTool: async () => {
+        calls++;
+        throw new Error('Duplicate employee reference');
+      },
+    },
+  });
+
+  const { result, error } = await hook.ask('execute', { name: 'create_employee', args: { ref: 'EMP-1' } });
+  assert.strictEqual(result, null);
+  assert.match(error, /Duplicate employee reference/);
+  assert.strictEqual(calls, 1, 'legacy callTool must never retry on non-parse errors');
+});
