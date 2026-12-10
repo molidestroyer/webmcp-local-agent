@@ -30,7 +30,9 @@ http.createServer((req, res) => {
       let lastUser = -1;
       msgs.forEach((m, i) => { if (m.role === 'user' && !/^Continue with the next step/.test(m.content)) lastUser = i; });
       const done = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
-      record({ round: done, tools: (data.tools || []).map((t) => t.function.name), system: (msgs[0] && msgs[0].content) || '', toolResults: msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').map((m) => [m.tool_name, String(m.content).slice(0, 200)]) });
+      // The whole request, for e2e/token-compare.js: what the model is sent is what it bills.
+      fs.appendFileSync(LOG + '.bodies', JSON.stringify({ tools: data.tools || [], messages: msgs }) + '\n');
+      record({ round: done, requestChars: JSON.stringify({ tools: data.tools || [], messages: msgs }).length, tools: (data.tools || []).map((t) => t.function.name), system: (msgs[0] && msgs[0].content) || '', toolResults: msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').map((m) => [m.tool_name, String(m.content).slice(0, 200)]) });
       const step = PLAN[done];
       const message = step
         ? { role: 'assistant', content: '', tool_calls: [{ function: { name: step[0], arguments: step[1] } }] }
