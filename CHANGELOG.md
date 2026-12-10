@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.4
+
+- **Preservación estricta de `isError` en sobres MCP.** `e2e/helpers/webmcp-harness.js`,
+  `lib/deterministic-runner.js`, `lib/trace-exporter.js` y `sidepanel.js` conservan ahora el
+  booleano explícito `res.isError` al desempaquetar `{ isError, content: [{ type: 'text', text }] }`
+  (evitando falsos negativos cuando el texto de error no incluye `Error:`/`FAILED`, y falsos
+  positivos cuando una respuesta `isError: false` contiene la palabra `ERROR`).
+- **Reintento seguro en `e2e/helpers/webmcp-harness.js` (cero doble escritura).** Se estrecha la
+  regex de reintento de `executeTool` al patrón exacto de plataforma de `lib/webmcp-schema.js`
+  (`/failed to parse [^.]* input|failed to parse input/i`) y se cachea el formato aceptado por
+  contexto en un `WeakMap`, garantizando que un error de negocio que mencione `"JSON"` nunca
+  re-ejecute una mutación dos veces.
+
 ## 0.9.3
 
 - **Catálogos portables con grabaciones 0-IA embebidas + Import/Export de bundles.**

@@ -250,6 +250,33 @@ function createWebMcpHarness(page, { installPolyfill = true } = {}) {
         };
       }
 
+      // Narrow platform-only retry regex matching lib/webmcp-schema.js: fires ONLY
+      // when the runtime rejects an object argument before executing the tool.
+      // Never retry generic business errors mentioning "JSON" (prevents double writes).
+      const JSON_ARGUMENT_ERROR = /failed to parse [^.]* input|failed to parse input/i;
+      const styleMap = window.__webmcpHarnessArgStyles__ || (window.__webmcpHarnessArgStyles__ = new WeakMap());
+
+      async function invokeContextTool(ctx, match, inputParams) {
+        const learned = styleMap.get(ctx);
+        const order = learned === 'string' ? ['string', 'object'] : ['object', 'string'];
+        let lastErr = null;
+        for (let i = 0; i < order.length; i++) {
+          const style = order[i];
+          const arg = style === 'string' ? JSON.stringify(inputParams) : inputParams;
+          try {
+            const res = await ctx.executeTool(match, arg);
+            styleMap.set(ctx, style);
+            return res;
+          } catch (err) {
+            lastErr = err;
+            const msg = String((err && err.message) || err);
+            if (i === 0 && JSON_ARGUMENT_ERROR.test(msg)) continue;
+            throw err;
+          }
+        }
+        throw lastErr;
+      }
+
       const contexts = [document.modelContext, navigator.modelContext, window.modelContext].filter(Boolean);
       const availableSchemas = {};
       for (const ctx of contexts) {
@@ -261,19 +288,17 @@ function createWebMcpHarness(page, { installPolyfill = true } = {}) {
           const match = (tools || []).find((t) => t && t.name === name);
           if (match) {
             try {
-              let res;
-              try {
-                res = await ctx.executeTool(match, params);
-              } catch (err) {
-                if (/parse.*input|JSON/i.test(String((err && err.message) || err))) {
-                  res = await ctx.executeTool(match, JSON.stringify(params));
-                } else {
-                  throw err;
-                }
-              }
+              const res = await invokeContextTool(ctx, match, params);
+              // Preserve explicit MCP boolean isError before unwrapping content blocks.
+              const explicitIsError = (res && typeof res === 'object' && !Array.isArray(res) && typeof res.isError === 'boolean')
+                ? res.isError
+                : null;
               const data = parseMaybeJson(res);
               const raw = typeof res === 'string' ? res : JSON.stringify(res);
-              const isError = /^Error:|\b(FAILED|ERROR)\b/.test(String(raw || ''));
+              const unwrappedText = typeof data === 'string' ? data : JSON.stringify(data);
+              const isError = explicitIsError !== null
+                ? explicitIsError
+                : /^Error:|\b(FAILED|ERROR)\b/.test(String(unwrappedText || ''));
               return {
                 isError,
                 data,

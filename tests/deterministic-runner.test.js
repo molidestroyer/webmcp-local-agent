@@ -172,3 +172,58 @@ test('unwraps standard MCP { content: [{ type: "text", text }] } envelopes for s
   assert.strictEqual(res.ok, true);
   assert.strictEqual(executed[1].args.id, 'champs');
 });
+
+test('preserves explicit MCP isError=true and isError=false in deterministic runner', async () => {
+  const errBridge = {
+    listTools: async () => [{ name: 'save_employee' }],
+    executeTool: async () => ({
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: JSON.stringify({ reason: 'Duplicate reference' }) }],
+      },
+      error: null,
+    }),
+    getDomSummary: async () => null,
+    getConsoleErrors: async () => [],
+  };
+
+  const failedRun = await DRN.runDeterministicRecording({
+    recording: {
+      schemaVersion: '1.0.0',
+      environment: {},
+      steps: [{ index: 0, toolName: 'save_employee', toolType: 'javascript', args: {} }],
+      assertions: [{ type: 'allStepsSucceeded' }, { type: 'zeroConsoleErrors' }],
+    },
+    bridge: errBridge,
+    options: { sleep: instantSleep },
+  });
+  assert.strictEqual(failedRun.ok, false);
+  assert.strictEqual(failedRun.toolCalls[0].ok, false);
+  assert.strictEqual(failedRun.toolCalls[0].isError, true);
+
+  const okBridge = {
+    listTools: async () => [{ name: 'check_summary' }],
+    executeTool: async () => ({
+      result: {
+        isError: false,
+        content: [{ type: 'text', text: JSON.stringify({ note: 'No ERROR detected in payrun' }) }],
+      },
+      error: null,
+    }),
+    getDomSummary: async () => null,
+    getConsoleErrors: async () => [],
+  };
+
+  const okRun = await DRN.runDeterministicRecording({
+    recording: {
+      schemaVersion: '1.0.0',
+      environment: {},
+      steps: [{ index: 0, toolName: 'check_summary', toolType: 'javascript', args: {} }],
+      assertions: [{ type: 'allStepsSucceeded' }, { type: 'zeroConsoleErrors' }],
+    },
+    bridge: okBridge,
+    options: { sleep: instantSleep },
+  });
+  assert.strictEqual(okRun.ok, true);
+  assert.strictEqual(okRun.toolCalls[0].isError, false);
+});

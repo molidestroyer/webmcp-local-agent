@@ -2956,7 +2956,14 @@ async function runToolCall(call, signal) {
     return toolMessage('Error: ' + text);
   }
 
+  const explicitIsError = Boolean(answer.result && typeof answer.result === 'object' && answer.result.isError === true);
   const text = resultToText(answer.result);
+  if (explicitIsError) {
+    card.fail(text);
+    recordExecution({ tool: name, origin: 'chat', args, ok: false, output: text, ms });
+    trace({ ok: false, output: text, ms, meta: answer && answer.meta });
+    return toolMessage(/^Error:/i.test(text) ? text : 'Error: ' + text);
+  }
   card.done(text);
   recordExecution({ tool: name, origin: 'chat', args, ok: true, output: text, ms });
   trace({ ok: true, output: text, ms, meta: answer && answer.meta });
