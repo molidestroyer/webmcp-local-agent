@@ -580,6 +580,23 @@ lines. Two things it is easy to get wrong:
   `DEMO_SAMPLE_CATALOG` / `demo/catalog-sample.json` ships a ready-to-run 6-step 0-AI recording
   for Google's Hotel Chain demo (`TC-01`).
 
+## What the model is re-sent (0.9.7)
+
+- **The model gets a lean copy of each tool result** (`LC.compactToolResult()` in
+  `lib/lean-context.js`, applied in `runToolCall()`'s `toolMessage`). Cards, History, the trace and
+  0-AI recordings keep the full text: correlation paths (`{{steps.N.result...}}`) read the trace,
+  never `state.messages`. A cut is always marked, never silent.
+- **History is append-only.** The lean copy is computed once and old results are never rewritten
+  or summarised: the provider caches by prefix (tools → system → messages), so editing an old
+  message re-bills everything after it. Compaction was considered and deliberately left out.
+- **The system message is locked during a turn** (`systemLocked`): rules may change, but an empty
+  tool list between views must not clear them. Tool definitions still change with the view, and
+  every change voids the cache from the top: inherent to WebMCP, not worked around.
+- **`settleTools(signal, before)`** compares against the tools before the round's calls
+  (`toolSnapshot()`); the decision lives in `createToolSettler()`, which is tested. Do not go back
+  to "two identical reads": that handed late-registering editors to the model as empty pages.
+- Measuring: run `e2e/hotel-chain.js` on two versions and `node e2e/token-compare.js a.bodies b.bodies`.
+
 ## Running it
 
 ```bash

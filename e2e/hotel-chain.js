@@ -156,6 +156,6 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
   await panel.waitForTimeout(4000);
   const walk = (d) => fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).map((f) => [f, fs.statSync(path.join(d, f)).size]) : [];
   console.log('downloads:', JSON.stringify(walk(OUT + '/dl')), 'status:', await panel.textContent('#status').catch(() => ''));
-  fs.cpSync(OUT + '/dl', OUT + '/kept', { recursive: true });
+  if (fs.existsSync(OUT + '/dl')) fs.cpSync(OUT + '/dl', OUT + '/kept', { recursive: true }); // nothing to copy without RECORD=1
   await ctx.close();
 })().then(() => process.exit(process.exitCode || 0)).catch((e) => { console.error('RUN FAILED', e); process.exit(1); });

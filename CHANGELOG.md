@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.7
+
+- **Menos tokens reenviados al modelo en cada llamada.** Nuevo `lib/lean-context.js` (puro, con tests).
+  - `compactToolResult()`: el modelo recibe una copia ligera de cada resultado de tool: JSON
+    minificado y sin valores vacíos (`null`, `""`, `[]`, `{}`; `false` y `0` se conservan), campos
+    enormes recortados a 1.500 caracteres y el total a 8.000, siempre con una marca explícita de
+    recorte. La tarjeta, el historial, la traza y la grabación 0-AI guardan el resultado completo.
+  - **Espera determinista a que la página publique sus tools** (`createToolSettler()`): tras una
+    ronda, si cambian las tools, la URL o la pestaña está cargando, `settleTools()` no devuelve el
+    control al modelo hasta que la lista no está vacía y lleva 500 ms quieta (máx. 6 s). Antes, dos
+    lecturas iguales a 250 ms bastaban, y un editor que registraba sus tools un poco después llegaba
+    al modelo como página vacía, que gastaba llamadas en `wait`.
+  - **Caché de prefijo estable:** el resultado ligero se calcula una vez y el historial solo crece
+    por el final. Durante un turno el mensaje de sistema ya no pierde las reglas del catálogo
+    cuando la página pasa por una lista de tools vacía entre vistas, lo que cambiaba el inicio del
+    prompt e invalidaba la caché.
+  - Sin compactación ni resumen de resultados antiguos (reescribirlos rompería la caché).
+- **Comparativa de tokens reproducible:** `e2e/fake-ollama.js` guarda cada petición completa en
+  `model-calls.ndjson.bodies` y `e2e/token-compare.js antes.bodies despues.bodies` compara llamadas,
+  entrada, caché de prefijo simulada y resultados reenviados.
+
 ## 0.9.6
 
 - **Triaje automático de contrato WebMCP (Recorded vs Live) al fallar un `⚡ Replay`.**

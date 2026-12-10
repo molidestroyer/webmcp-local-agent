@@ -412,6 +412,7 @@ const S = globalThis.__WebMCPLocalAgentSchema;
 const U = globalThis.__WebMCPTokenUsage;
 const TR = globalThis.__WebMCPTurnReport;
 const AT = globalThis.__WebMCPAgentTrace;
+const LC = globalThis.__WebMCPLeanContext;
 const DR = globalThis.__WebMCPDebugReport;
 const UC = globalThis.__WebMCPUpdateCheck;
 const R = globalThis.__WebMCPRecorder;
@@ -2450,7 +2451,17 @@ function systemMessageContent() {
     + state.activeSystemContext;
 }
 
+/**
+ * True while an agent turn runs. The page goes through an empty tool list on every view
+ * change, which resolves no catalog rule; rewriting message 0 then would change the very
+ * start of the prompt and void the provider's prefix cache for everything after it (and
+ * drop the rules for that call). So during a turn, rules may change but are never cleared.
+ */
+let systemLocked = false;
+
 function syncSystemMessage() {
+  if (systemLocked && !state.activeSystemContext
+    && state.messages.length && state.messages[0].role === 'system') return;
   const content = systemMessageContent();
   if (state.messages.length && state.messages[0].role === 'system') {
     state.messages[0].content = content;
@@ -2855,7 +2866,10 @@ async function runToolCall(call, signal) {
   const name = fn.name;
   const args = parseArguments(fn.arguments);
   const card = createToolCard(name || '(unnamed)', args);
-  const toolMessage = (text) => toolResultMessage(call, text);
+  // The model gets a lean copy (minified, no empty fields, blobs cut); the card, History,
+  // the trace and the 0-AI recording keep the full result. Computed once, never rewritten,
+  // so the history stays append-only for the provider's prefix cache.
+  const toolMessage = (text) => toolResultMessage(call, LC.compactToolResult(text));
 
   // Every way a call can end (page tool, built-in wait, unknown tool, user cancel) is
   // traced here, so the session log and the on-page banner see all of them alike.
@@ -3464,7 +3478,6 @@ const MAX_NUDGES = 10;
 const NUDGE_TEXT = 'Continue with the next step of my instructions now by calling its tool. '
   + 'If every step is already done, just say so briefly.';
 const SETTLE_STEP_MS = 250;
-const SETTLE_MAX_MS = 1500;
 
 function lastUserRequest() {
   for (let i = state.messages.length - 1; i >= 0; i--) {
@@ -3474,32 +3487,56 @@ function lastUserRequest() {
   return '';
 }
 
+/** The tool list, URL and tab state before a round's calls ran: what settleTools compares to. */
+function toolSnapshot() {
+  return { signature: S.toolSignature(state.tools), count: state.tools.length, url: state.tabUrl || '' };
+}
+
+async function tabIsLoading() {
+  if (state.tabId == null) return false;
+  try {
+    const tab = await chrome.tabs.get(state.tabId);
+    return Boolean(tab && tab.status === 'loading');
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
- * Re-reads the page's tools until the list stops changing (two identical reads in a
- * row), for at most SETTLE_MAX_MS. A step that opens a form or navigates registers the
- * next step's tools a moment later, and handing the model the list before that makes it
- * conclude the page has nothing left to offer.
+ * Waits, without asking the model, until the page has published the next view's tools.
+ * `before` is toolSnapshot() from before the round's calls. The rules live in
+ * LC.createToolSettler (pure, tested): with no sign of a view change it returns after a
+ * short grace; once the tools, the URL or the tab's loading state change, it waits until
+ * the list is non-empty and has been quiet for a moment, bounded by SETTLE_DEFAULTS.maxMs.
+ * Before 0.9.7 two identical reads 250 ms apart counted as settled, so an editor that
+ * registered its tools a little later reached the model as an empty page, and the model
+ * paid for calls to `wait`.
  */
-async function settleTools(signal) {
-  await detectPageTools();
-  let signature = S.toolSignature(state.tools);
-  const startCount = state.tools.length;
-  for (let waited = 0; waited < SETTLE_MAX_MS; waited += SETTLE_STEP_MS) {
-    await sleep(SETTLE_STEP_MS, signal);
-    if (signal && signal.aborted) return;
+async function settleTools(signal, before) {
+  const settler = LC.createToolSettler(before || toolSnapshot());
+  const started = performance.now();
+  const startCount = before ? before.count : state.tools.length;
+  for (;;) {
     await detectPageTools();
-    const next = S.toolSignature(state.tools);
-    if (next === signature) {
-      console.log('[Agent] Tools settled after ' + (waited + SETTLE_STEP_MS) + ' ms: '
-        + startCount + ' -> ' + state.tools.length + ' tool(s).');
-      logSession('internal', `settleTools: settled after ${waited + SETTLE_STEP_MS} ms, ${startCount} -> ${state.tools.length} tool(s)`);
+    if (signal && signal.aborted) return;
+    const verdict = settler.observe({
+      signature: S.toolSignature(state.tools),
+      count: state.tools.length,
+      url: state.tabUrl || '',
+      loading: await tabIsLoading(),
+      at: performance.now(),
+    });
+    if (verdict.done) {
+      const ms = Math.round(performance.now() - started);
+      const line = `settleTools: ${verdict.reason} after ${ms} ms, ${startCount} -> ${state.tools.length} tool(s)`;
+      if (verdict.reason === 'timeout') console.warn('[Agent] ' + line);
+      else console.log('[Agent] ' + line);
+      logSession('internal', line);
       return;
     }
-    signature = next;
+    await sleep(SETTLE_STEP_MS, signal);
+    if (signal && signal.aborted) return;
   }
-  console.warn('[Agent] Tools still changing after ' + SETTLE_MAX_MS + ' ms; continuing with '
-    + state.tools.length + ' tool(s).');
-  logSession('internal', `settleTools: still changing after ${SETTLE_MAX_MS} ms, continuing with ${state.tools.length} tool(s)`);
 }
 
 /** What the turn in progress did, for its report: filled by trace() and by PAGE_LOG. */
@@ -3677,6 +3714,7 @@ async function runAgentLoop(signal) {
   try {
     end = await agentRounds(signal, turn);
   } finally {
+    systemLocked = false;
     if (!signal.aborted) await sleep(TURN_ERRORS_GRACE_MS);
     const watch = turnWatch;
     turnWatch = null;
@@ -3950,6 +3988,7 @@ async function runDeterministicCase(suite, tc, recording) {
 async function agentRounds(signal, turn) {
   const isCopilot = state.model.startsWith('copilot:');
   syncSystemMessage();
+  systemLocked = true;
 
   const maxSteps = state.limitRounds ? state.maxToolSteps : Infinity;
   const request = lastUserRequest();
@@ -3957,9 +3996,10 @@ async function agentRounds(signal, turn) {
   let nudges = 0;
   let previousTool = ''; // the step before the one being announced: why a `wait` waits
   let afterNudge = false; // the next model call answers a nudge, for the trace
+  let beforeRound = null; // the page's tools before the last round's calls, for settleTools
   for (let step = 0; step < maxSteps; step++) {
     // After a tool ran, the page may still be mounting the next view.
-    if (lastRound.length) await settleTools(signal);
+    if (lastRound.length) await settleTools(signal, beforeRound);
     else await detectPageTools();
     if (signal.aborted) return 'stopped';
     const tools = state.tools.map(toOllamaTool);
@@ -4021,6 +4061,7 @@ async function agentRounds(signal, turn) {
       continue;
     }
     lastRound = [];
+    beforeRound = toolSnapshot();
     for (const call of reply.tool_calls) {
       // After a Stop every remaining call still gets its answer, without running.
       if (signal.aborted) {
