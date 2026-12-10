@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.6
+
+- **Triaje automático de contrato WebMCP (Recorded vs Live) al fallar un `⚡ Replay`.**
+  - `lib/deterministic-runner.js` calcula `computeSchemaDiff(recordedSchema, liveSchema)` y
+    adjunta `contractDiagnostic` ante cualquier fallo del replay (tool ausente, error de
+    correlación o fallo de ejecución), distinguiendo inmediatamente un cambio de contrato
+    (`added/removed props`, `required`, tipos o enums) de un contrato idéntico (posible fallo de
+    entorno/auth o regresión de la app).
+  - Visible en el informe de turno del chat (`🔍 Contract Triage`), en la tarjeta del *Debug
+    Dashboard* (`debug.html`) y en el Markdown copiable (`📋 Copy Full Report (MD)` con los
+    `inputSchema` grabado y vivo incluidos) listo para pasar a una IA de triaje.
+- **Toggle opcional `think: false` para Ollama local en Settings.** Desactivado por defecto (el
+  chat de Ollama sigue sin timeout); activable para acelerar grabaciones locales con modelos de
+  razonamiento como `qwen3` o `gemma4`.
+
 ## 0.9.5
 
 - **Garantía estricta de una sola ejecución ante excepciones en `page-hook.js` y `lib/webmcp-schema.js`.**

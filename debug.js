@@ -267,6 +267,14 @@
         card.appendChild(sub);
       }
 
+      if (t.contractDiagnostic && t.contractDiagnostic.schemaDiff) {
+        const triage = document.createElement('div');
+        triage.className = 'turn-card__subgoal';
+        triage.style.color = t.contractDiagnostic.schemaDiff.changed ? '#fbbf24' : '#f87171';
+        triage.textContent = `Contract Triage (${t.contractDiagnostic.toolName}): ${t.contractDiagnostic.schemaDiff.summary}`;
+        card.appendChild(triage);
+      }
+
       for (let i = 0; i < (t.rounds || []).length; i++) {
         const r = t.rounds[i];
         const row = document.createElement('div');

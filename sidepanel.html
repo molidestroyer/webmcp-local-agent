@@ -384,6 +384,15 @@
             </span>
           </div>
         </label>
+        <label class="setting-item" title="Send think: false to local Ollama for faster tool calls with reasoning models like qwen3 or gemma4">
+          <input type="checkbox" id="ollama-disable-thinking-toggle">
+          <div class="setting-item__text">
+            <span class="setting-item__title">Disable Ollama extended thinking (<code>think: false</code>)</span>
+            <span class="setting-item__desc">
+              Off by default (Ollama chat has no timeout and waits as long as your local GPU needs). Turn this on to skip long reasoning blocks on models like <code>qwen3</code> or <code>gemma4</code> for faster local recordings.
+            </span>
+          </div>
+        </label>
       </div>
 
       <!-- Group: Session recording -->
@@ -581,7 +590,7 @@
       <div class="setting-card">
         <div class="field-label field-label--row">
           <span>Extension Updates</span>
-          <span id="app-version-label" class="hint">v0.9.5</span>
+          <span id="app-version-label" class="hint">v0.9.6</span>
         </div>
         <div class="update-settings-row">
           <span id="update-status-text" class="hint">Checking GitHub releases…</span>

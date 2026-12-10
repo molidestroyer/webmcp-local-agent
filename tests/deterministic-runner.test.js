@@ -227,3 +227,61 @@ test('preserves explicit MCP isError=true and isError=false in deterministic run
   assert.strictEqual(okRun.ok, true);
   assert.strictEqual(okRun.toolCalls[0].isError, false);
 });
+
+test('computeSchemaDiff distinguishes unchanged contract from schema changes and populates contractDiagnostic on replay failure', async () => {
+  const recordedSchema = {
+    type: 'object',
+    properties: {
+      city: { type: 'string' },
+      province: { type: 'string', enum: ['ON', 'QC'] },
+    },
+    required: ['city', 'province'],
+  };
+  const sameDiff = DRN.computeSchemaDiff(recordedSchema, recordedSchema);
+  assert.strictEqual(sameDiff.changed, false);
+  assert.match(sameDiff.summary, /unchanged/i);
+
+  const evolvedSchema = {
+    type: 'object',
+    properties: {
+      city: { type: 'string' },
+      region: { type: 'string', enum: ['ON', 'BC'] },
+    },
+    required: ['city', 'region'],
+  };
+  const changedDiff = DRN.computeSchemaDiff(recordedSchema, evolvedSchema);
+  assert.strictEqual(changedDiff.changed, true);
+  assert.deepStrictEqual(changedDiff.addedProperties, ['region']);
+  assert.deepStrictEqual(changedDiff.removedProperties, ['province']);
+  assert.deepStrictEqual(changedDiff.addedRequired, ['region']);
+  assert.deepStrictEqual(changedDiff.removedRequired, ['province']);
+  assert.match(changedDiff.summary, /removed props: province/);
+
+  // Simulate a replay failure where the live tool's inputSchema drifted
+  const bridge = {
+    listTools: async () => [{ name: 'save_company', inputSchema: evolvedSchema }],
+    executeTool: async () => ({
+      result: { isError: true, content: [{ type: 'text', text: 'Missing required field: region' }] },
+      error: null,
+    }),
+    getDomSummary: async () => null,
+    getConsoleErrors: async () => [],
+  };
+  const run = await DRN.runDeterministicRecording({
+    recording: {
+      schemaVersion: '1.0.0',
+      environment: {},
+      steps: [{ index: 0, toolName: 'save_company', toolType: 'javascript', args: { city: 'Ottawa', province: 'ON' }, inputSchema: recordedSchema }],
+      assertions: [{ type: 'allStepsSucceeded' }],
+    },
+    bridge,
+    options: { sleep: instantSleep },
+  });
+
+  assert.strictEqual(run.ok, false);
+  assert.ok(run.contractDiagnostic);
+  assert.strictEqual(run.contractDiagnostic.failureKind, 'tool_error');
+  assert.strictEqual(run.contractDiagnostic.toolPresent, true);
+  assert.strictEqual(run.contractDiagnostic.schemaDiff.changed, true);
+  assert.deepStrictEqual(run.contractDiagnostic.schemaDiff.addedRequired, ['region']);
+});

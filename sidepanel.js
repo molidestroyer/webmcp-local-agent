@@ -130,6 +130,7 @@ const els = {
   limitRoundsToggle: document.getElementById('limit-rounds-toggle'),
   submitFormsToggle: document.getElementById('submit-forms-toggle'),
   autoRecordReplayToggle: document.getElementById('auto-record-replay-toggle'),
+  ollamaDisableThinkingToggle: document.getElementById('ollama-disable-thinking-toggle'),
   maxRoundsInput: document.getElementById('max-rounds-input'),
   recordSessionToggle: document.getElementById('record-session-toggle'),
   showCursorToggle: document.getElementById('show-cursor-toggle'),
@@ -292,6 +293,7 @@ const state = {
   limitRounds: true,
   submitForms: false, // submit declarative forms that wait for review (E2E testing)
   autoRecordReplay: true, // auto-save passing catalog AI runs as 0-AI replays
+  ollamaDisableThinking: false, // optional think:false for faster local Ollama tool calls (no timeout either way)
   activeTestCase: null, // { suiteId, id, title, prompt, expectedResult } when launched from Catalog
   deterministicRecordings: {}, // map of recordingKey(suiteId, caseId) -> RecordedWebMCPExecution
   maxToolSteps: DEFAULT_MAX_TOOL_STEPS,
@@ -2700,6 +2702,7 @@ function withoutThinking(messages) {
 
 async function ollamaChat(messages, tools, onDelta, { signal, onUsage } = {}) {
   const body = { model: state.model, messages: withoutThinking(messages), stream: true };
+  if (state.ollamaDisableThinking) body.think = false;
   if (tools.length) body.tools = tools;
 
   const response = await fetch(state.host + '/api/chat', {
@@ -3627,6 +3630,7 @@ function recordTrace(watch, report, end, extras = {}) {
     submitForms: Boolean(extras.submitForms !== undefined ? extras.submitForms : state.submitForms),
     ...(extras.testCase ? { testCase: extras.testCase } : {}),
     ...(extras.finalDomSummary ? { finalDomSummary: extras.finalDomSummary } : {}),
+    ...(extras.contractDiagnostic ? { contractDiagnostic: extras.contractDiagnostic } : {}),
     at: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
     model: extras.model || state.model,
     userPrompt,
@@ -3901,6 +3905,10 @@ async function runDeterministicCase(suite, tc, recording) {
       }
     }
 
+    if (result && result.contractDiagnostic && result.contractDiagnostic.schemaDiff) {
+      report.items.push('🔍 Contract Triage: ' + result.contractDiagnostic.schemaDiff.summary);
+    }
+
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1) + 's';
     const usageText = `0 tokens (0-AI Replay · ${elapsedSec})`;
     const testCaseMeta = { suiteId: suite.id, ...tc };
@@ -3912,6 +3920,7 @@ async function runDeterministicCase(suite, tc, recording) {
       goal: `0-AI Replay: ${tc.title}`,
       testCase: testCaseMeta,
       finalDomSummary: result && result.finalDom,
+      contractDiagnostic: (result && result.contractDiagnostic) || null,
       submitForms: Boolean(recording.environment && recording.environment.submitForms),
     });
 
@@ -4891,6 +4900,12 @@ if (els.autoRecordReplayToggle) {
     chrome.storage.local.set({ autoRecordReplay: state.autoRecordReplay });
   });
 }
+if (els.ollamaDisableThinkingToggle) {
+  els.ollamaDisableThinkingToggle.addEventListener('change', () => {
+    state.ollamaDisableThinking = els.ollamaDisableThinkingToggle.checked;
+    chrome.storage.local.set({ ollamaDisableThinking: state.ollamaDisableThinking });
+  });
+}
 
 if (els.limitRoundsToggle) {
   els.limitRoundsToggle.addEventListener('change', () => {
@@ -5264,6 +5279,7 @@ if (els.copilotCopyCodeBtn) {
     'limitRounds',
     'submitForms',
     'autoRecordReplay',
+    'ollamaDisableThinking',
     'maxToolSteps',
     'recordSession',
     'showVirtualCursor',
@@ -5301,6 +5317,8 @@ if (els.copilotCopyCodeBtn) {
   if (els.submitFormsToggle) els.submitFormsToggle.checked = state.submitForms;
   state.autoRecordReplay = stored.autoRecordReplay !== false;
   if (els.autoRecordReplayToggle) els.autoRecordReplayToggle.checked = state.autoRecordReplay;
+  state.ollamaDisableThinking = stored.ollamaDisableThinking === true;
+  if (els.ollamaDisableThinkingToggle) els.ollamaDisableThinkingToggle.checked = state.ollamaDisableThinking;
   state.maxToolSteps = normalizeMaxSteps(stored.maxToolSteps);
   if (els.limitRoundsToggle) els.limitRoundsToggle.checked = state.limitRounds;
   if (els.maxRoundsInput) els.maxRoundsInput.value = state.maxToolSteps;
